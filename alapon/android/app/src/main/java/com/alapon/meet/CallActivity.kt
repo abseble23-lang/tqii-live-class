@@ -16,7 +16,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -368,9 +367,10 @@ fun CallScreen(m: CallManager, camAllowed: Boolean, onShare: () -> Unit, onLeave
                     Text(L.t("sharingScreen"), color = Night, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
-            AnimatedVisibility(m.notice.value != null, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)) {
-                Text(m.notice.value ?: "", color = Ivory, fontSize = 13.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xE6122A2D)).padding(horizontal = 14.dp, vertical = 8.dp))
+            m.notice.value?.let { n ->
+                Text(n, color = Ivory, fontSize = 13.sp,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)
+                        .clip(RoundedCornerShape(12.dp)).background(Color(0xE6122A2D)).padding(horizontal = 14.dp, vertical = 8.dp))
             }
         }
 

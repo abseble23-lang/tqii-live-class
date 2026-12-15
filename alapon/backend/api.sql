@@ -1,4 +1,5 @@
 -- আলাপন (Alapon) private meetings: all server logic. Called only by the `alapon` edge function.
+-- schema extra: alter table alapon.meetings add column hidden boolean not null default false; (CI test meeting)
 create or replace function alapon._host(tok text) returns alapon.hosts
 language plpgsql as $$
 declare h alapon.hosts;
@@ -117,7 +118,7 @@ begin
   elsif action = 'meetings_list' then
     h := alapon._host(p->>'token');
     return jsonb_build_object('meetings', coalesce((select jsonb_agg(alapon._meeting_json(x) order by x.created_at desc)
-      from alapon.meetings x where x.host_id = h.id or h.is_admin),'[]'));
+      from alapon.meetings x where (x.host_id = h.id or h.is_admin) and not x.hidden),'[]'));
 
   elsif action = 'meeting_create' then
     h := alapon._host(p->>'token');

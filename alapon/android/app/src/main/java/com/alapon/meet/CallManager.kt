@@ -58,7 +58,7 @@ class PeerState(val uid: String, name: String, host: Boolean) {
 }
 
 /** One meeting session: up to 6 people, every phone connects directly to every other phone. */
-class CallManager(private val ctx: Context, val info: JoinInfo, videoMode: Boolean) : RtChannel.Listener {
+class CallManager(private val ctx: Context, val info: JoinInfo, videoMode: Boolean, val link: CallLink? = null) : RtChannel.Listener {
 
     companion object { var current: CallManager? = null }
 
@@ -84,6 +84,11 @@ class CallManager(private val ctx: Context, val info: JoinInfo, videoMode: Boole
     val bg = mutableStateOf(BG_OPTIONS[0])
     /** short notices shown at the top of the call screen */
     val notice = mutableStateOf<String?>(null)
+    /** direct calls: server state of the ringing ("ringing" | "answered" | "declined" | "missed" …) */
+    val callStatus = mutableStateOf(if (link != null) "ringing" else "")
+    val ringingNames = mutableStateListOf<String>().apply { if (link?.outgoing == true) addAll(link.names) }
+    private var hadPeers = false
+    private var endJob: Job? = null
     var chatOpen = false
 
     // ---- WebRTC ----
@@ -144,8 +149,16 @@ class CallManager(private val ctx: Context, val info: JoinInfo, videoMode: Boole
         channel = RtChannel(info.room, myId, presenceMeta(), this).also { it.connect() }
         heartbeatJob = scope.launch {
             while (true) {
-                delay(12_000)
+                // while a direct call is still ringing, check often so "declined" shows quickly
+                delay(if (link != null && !hadPeers) 3_000 else 12_000)
                 heartbeat()
+            }
+        }
+        if (link?.outgoing == true) scope.launch {
+            delay(45_000)
+            if (!hadPeers && ended.value == null) {
+                try { Api.cancelCall(link.callId, missed = true) } catch (_: Exception) {}
+                ended.value = "noAnswer"
             }
         }
     }
@@ -160,6 +173,18 @@ class CallManager(private val ctx: Context, val info: JoinInfo, videoMode: Boole
                 r.optString("status") == "ended" -> ended.value = "meetingEnded"
             }
             locked.value = r.optBoolean("locked", locked.value)
+            r.optJSONObject("call")?.let { c ->
+                callStatus.value = c.optString("status")
+                val names = c.optJSONArray("ringing_names")
+                ringingNames.clear()
+                if (names != null) for (i in 0 until names.length()) ringingNames += names.optString(i)
+                if (link != null && peers.isEmpty() && !hadPeers && ended.value == null) {
+                    when (callStatus.value) {
+                        "declined" -> ended.value = "declined"
+                        "missed", "cancelled" -> ended.value = "noAnswer"
+                    }
+                }
+            }
             val last = r.optLong("last_msg", 0)
             if (last > (messages.maxOfOrNull { it.id } ?: 0)) fetchMessages()
         } catch (e: ApiError) {
@@ -334,6 +359,18 @@ class CallManager(private val ctx: Context, val info: JoinInfo, videoMode: Boole
         }
     }
 
+    /** Ring more members into this call/meeting. */
+    fun invite(ids: List<String>) {
+        scope.launch {
+            try {
+                Api.invite(info, ids)
+                showNotice(L.t("invited"))
+                heartbeat()
+            } catch (e: ApiError) { showNotice(L.t(e.code)) }
+            catch (e: Exception) { showNotice(L.t("error")) }
+        }
+    }
+
     fun askMute(uid: String) { channel?.broadcast("mute", JSONObject().put("to", uid).put("from", myId)) }
 
     fun setLock(lock: Boolean) {
@@ -373,6 +410,15 @@ class CallManager(private val ctx: Context, val info: JoinInfo, videoMode: Boole
         peers.keys.filter { it !in others }.forEach { uid ->
             peers[uid]?.let { showNotice("${it.name.value} ${L.t("leftToast")}") }
             closePeer(uid)
+        }
+        if (others.isNotEmpty()) { hadPeers = true; endJob?.cancel(); endJob = null }
+        // a direct call ends when everybody else has hung up (like a phone call)
+        if (link != null && hadPeers && others.isEmpty() && endJob == null) {
+            endJob = scope.launch {
+                delay(4000)
+                if (peers.isEmpty() && ringingNames.isEmpty() && ended.value == null) ended.value = "callEnded"
+                endJob = null
+            }
         }
         others.forEach { (uid, meta) ->
             val nm = meta.optString("name").ifBlank { "?" }

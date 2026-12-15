@@ -49,6 +49,71 @@ async function iceServers() {
   return servers;
 }
 
+
+// ---------- Firebase push (rings phones even when the app is closed) ----------
+let cachedToken: { token: string; exp: number } | null = null;
+const b64url = (data: ArrayBuffer | string) => {
+  const bytes = typeof data === "string" ? new TextEncoder().encode(data) : new Uint8Array(data);
+  let s = ""; for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+};
+
+async function googleToken(sa: any): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  if (cachedToken && cachedToken.exp > now + 60) return cachedToken.token;
+  const header = b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const claim = b64url(JSON.stringify({
+    iss: sa.client_email, scope: "https://www.googleapis.com/auth/firebase.messaging",
+    aud: sa.token_uri || "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600,
+  }));
+  const pem = sa.private_key.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
+  const der = Uint8Array.from(atob(pem), (c) => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey("pkcs8", der, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(`${header}.${claim}`));
+  const r = await fetch(sa.token_uri || "https://oauth2.googleapis.com/token", {
+    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: `grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=${header}.${claim}.${b64url(sig)}`,
+  });
+  const j = await r.json();
+  if (!j.access_token) throw new Error("google token: " + JSON.stringify(j).slice(0, 200));
+  cachedToken = { token: j.access_token, exp: now + (j.expires_in || 3600) };
+  return j.access_token;
+}
+
+async function sendPush(push: any) {
+  const tokens: string[] = Array.isArray(push?.tokens) ? push.tokens : [];
+  if (!tokens.length) return { sent: 0 };
+  const data: Record<string, string> = {};
+  for (const [k, v] of Object.entries(push.data ?? {})) data[k] = String(v ?? "");
+  const [sec] = await sql`select value from public.live_secrets where key = 'fcm_service_account'`;
+  const sa = typeof sec.value === "string" ? JSON.parse(sec.value) : sec.value;
+  const access = await googleToken(sa);
+  const ttl = data.type === "call" ? "45s" : "3600s";
+  let sent = 0; const errors: string[] = [];
+  await Promise.all(tokens.map(async (token) => {
+    const r = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
+      method: "POST", headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ message: { token, data, android: { priority: "HIGH", ttl } } }),
+    });
+    if (r.ok) { sent++; return; }
+    const t = await r.text();
+    errors.push(r.status + " " + t.slice(0, 120));
+    if (r.status === 404 || /UNREGISTERED/.test(t)) await sql`delete from alapon.push_tokens where token = ${token}`;
+  }));
+  if (errors.length) console.error("push errors", errors);
+  return { sent, errors };
+}
+
+/** Sends any `_push` the SQL answer asked for, then removes it from the answer. */
+async function withPush(r: Record<string, any>) {
+  if (r && r._push) {
+    const push = r._push;
+    delete r._push;
+    try { r.push_sent = (await sendPush(push)).sent; } catch (e) { console.error("push", e); r.push_sent = 0; }
+  } else if (r && "_push" in r) delete r._push;
+  return r;
+}
+
 /** Newest আলাপন release on GitHub: { version, url } */
 async function latestRelease() {
   const r = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=40`, {
@@ -87,6 +152,7 @@ Deno.serve(async (req) => {
     if (action === "ice") {
       const r = await api("heartbeat", p);
       if (r.error) return json(r);
+      await withPush(r);
       return json({ ice: await iceServers() });
     }
 
@@ -101,7 +167,7 @@ Deno.serve(async (req) => {
       return json({ upload_url: data.signedUrl, file_url: pub });
     }
 
-    return json(await api(action, p));
+    return json(await withPush(await api(action, p)));
   } catch (e) {
     console.error(action_of(req), e);
     return json({ error: "server", detail: String(e).slice(0, 200) }, 500);

@@ -61,11 +61,11 @@ import java.util.Locale
 class CallActivity : ComponentActivity() {
     companion object {
         /** set by the join screen right before opening this activity */
-        var pending: Pair<JoinInfo, Boolean>? = null
+        var pending: Triple<JoinInfo, Boolean, CallLink?>? = null
 
-        fun open(ctx: Context, info: JoinInfo, video: Boolean) {
-            pending = info to video
-            ctx.startActivity(Intent(ctx, CallActivity::class.java))
+        fun open(ctx: Context, info: JoinInfo, video: Boolean, link: CallLink? = null) {
+            pending = Triple(info, video, link)
+            ctx.startActivity(Intent(ctx, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
 
@@ -99,11 +99,11 @@ class CallActivity : ComponentActivity() {
     }
 
     private fun begin() {
-        val (info, video) = pending ?: return finish()
+        val (info, video, link) = pending ?: return finish()
         pending = null
         camAllowed = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         CallService.start(this, info.title.ifBlank { L.t("app") })
-        manager = CallManager(applicationContext, info, video && camAllowed).also { it.start() }
+        manager = CallManager(applicationContext, info, video && camAllowed, link).also { it.start() }
         showContent()
     }
 
@@ -322,6 +322,22 @@ fun CallScreen(m: CallManager, camAllowed: Boolean, onShare: () -> Unit, onLeave
                         (listOf(local) + remotes.filter { it !== sharer }).forEach { TileView(it, m, Modifier.width(84.dp).fillMaxHeight(), compact = true) }
                     }
                 }
+                remotes.isEmpty() && m.link != null -> Box(Modifier.fillMaxSize()) {
+                    TileView(local, m, Modifier.fillMaxSize())
+                    if (m.link?.outgoing == true) RingbackTone()
+                    val names = m.ringingNames.toList().ifEmpty { m.link?.names ?: emptyList() }
+                    Column(
+                        Modifier.align(Alignment.Center).clip(RoundedCornerShape(22.dp)).background(Color(0xB3000000)).padding(26.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Avatar(names.firstOrNull() ?: "?", 84)
+                        Spacer(Modifier.height(12.dp))
+                        Text(names.joinToString(", "), color = Ivory, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.height(4.dp))
+                        Text(if (m.link?.outgoing == true) (if (m.callStatus.value == "ringing") L.t("ringing") else L.t("calling")) else L.t("connecting"),
+                            color = AccentLight, fontSize = 15.sp)
+                    }
+                }
                 remotes.isEmpty() -> Box(Modifier.fillMaxSize()) {
                     TileView(local, m, Modifier.fillMaxSize())
                     Column(
@@ -451,9 +467,24 @@ fun CallScreen(m: CallManager, camAllowed: Boolean, onShare: () -> Unit, onLeave
     // people sheet
     if (peopleOpen) {
         var removeTarget by remember { mutableStateOf<PeerState?>(null) }
+        var picking by remember { mutableStateOf(false) }
         BottomSheetBox(onDismiss = { peopleOpen = false }, title = "${L.t("people")} (${remotes.size + 1}/${Config.MAX_PEOPLE})") {
+            if (Prefs.hostToken != null && remotes.size + 1 + m.ringingNames.size < Config.MAX_PEOPLE) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp).clip(RoundedCornerShape(14.dp)).background(Night3)
+                    .clickable { picking = true }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.PersonAdd, null, tint = AccentLight); Spacer(Modifier.width(10.dp))
+                    Text(L.t("addToCall"), color = Ivory, fontWeight = FontWeight.SemiBold)
+                }
+            }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
                 item { PersonRow(m.myName + " (${L.t("you")})", m.isHost, m.micOn.value, m.handUp.value) {} }
+                items(m.ringingNames.toList()) { n ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(n, 40); Spacer(Modifier.width(12.dp))
+                        Text(n, color = Color(0xAAFFFFFF), fontSize = 15.sp, modifier = Modifier.weight(1f))
+                        Text(L.t("ringing"), color = AccentLight, fontSize = 12.sp)
+                    }
+                }
                 items(m.peers.values.toList(), key = { it.uid }) { p ->
                     PersonRow(p.name.value, p.host.value, p.mic.value, p.hand.value) {
                         if (m.isHost && !p.host.value) {
@@ -463,6 +494,11 @@ fun CallScreen(m: CallManager, camAllowed: Boolean, onShare: () -> Unit, onLeave
                     }
                 }
             }
+        }
+        if (picking) {
+            val busy = remotes.size + 1 + m.ringingNames.size
+            MemberPicker(maxPick = Config.MAX_PEOPLE - busy, exclude = m.peers.values.map { it.name.value }.toSet(),
+                onDismiss = { picking = false }) { ids -> picking = false; m.invite(ids) }
         }
         removeTarget?.let { p ->
             AlertDialog(
@@ -687,4 +723,56 @@ fun shareInvite(ctx: Context, code: String, password: String, title: String) {
     }
     ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), L.t("share"))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+
+/** Plays the "ringing" tone for the caller while waiting for an answer. */
+@Composable
+fun RingbackTone() {
+    DisposableEffect(Unit) {
+        val tg = try { android.media.ToneGenerator(android.media.AudioManager.STREAM_VOICE_CALL, 70) } catch (_: Exception) { null }
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val r = object : Runnable {
+            override fun run() { try { tg?.startTone(android.media.ToneGenerator.TONE_SUP_RINGTONE, 1500) } catch (_: Exception) {}; handler.postDelayed(this, 4000) }
+        }
+        handler.post(r)
+        onDispose { handler.removeCallbacks(r); try { tg?.release() } catch (_: Exception) {} }
+    }
+}
+
+/** Pick members (checkboxes). Used for group calls and for adding people to a running call. */
+@Composable
+fun MemberPicker(maxPick: Int, exclude: Set<String> = emptySet(), onDismiss: () -> Unit, onPick: (List<String>) -> Unit) {
+    var list by remember { mutableStateOf<List<Member>?>(null) }
+    val picked = remember { mutableStateListOf<String>() }
+    var query by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) { list = try { Api.members().filter { it.name !in exclude } } catch (_: Exception) { emptyList() } }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(L.t("selectMembers")) },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp)) {
+                OutlinedTextField(query, { query = it }, placeholder = { Text(L.t("searchMembers")) }, singleLine = true,
+                    leadingIcon = { Icon(Icons.Filled.Search, null) }, modifier = Modifier.fillMaxWidth(), colors = fieldColors())
+                Spacer(Modifier.height(8.dp))
+                val l = list
+                if (l == null) CircularProgressIndicator(color = AccentDeep)
+                else LazyColumn {
+                    items(l.filter { query.isBlank() || it.name.contains(query, true) || it.login.contains(query) }, key = { it.id }) { mem ->
+                        val sel = mem.id in picked
+                        Row(Modifier.fillMaxWidth().clickable {
+                            if (sel) picked.remove(mem.id) else if (picked.size < maxPick) picked.add(mem.id)
+                        }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(sel, null)
+                            InitialAvatar(mem.name, 34.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Text(mem.name, color = Ink, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(enabled = picked.isNotEmpty(), onClick = { onPick(picked.toList()) }) { Text(L.t("addPeople"), fontWeight = FontWeight.Bold) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(L.t("cancel")) } }
+    )
 }

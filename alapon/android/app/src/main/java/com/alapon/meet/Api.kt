@@ -34,6 +34,16 @@ data class Msg(
 
 data class Person(val pid: String, val name: String, val isHost: Boolean)
 
+data class Member(val id: String, val name: String, val login: String, val isAdmin: Boolean)
+
+/** A direct (ringing) call this meeting belongs to. */
+data class CallLink(val callId: String, val outgoing: Boolean, val names: List<String>)
+
+data class CallLog(
+    val id: String, val at: Long, val video: Boolean, val outgoing: Boolean, val status: String,
+    val names: List<String>, val ids: List<String>, val seconds: Int
+)
+
 data class JoinInfo(
     val pid: String, val secret: String, val isHost: Boolean, val name: String, val room: String,
     val meetingId: String, val code: String, val password: String, val title: String, val hostName: String,
@@ -91,6 +101,7 @@ object Api {
     }
 
     suspend fun logout() {
+        Push.unregister()
         try { call("logout", tok()) } catch (_: Exception) {}
         Prefs.hostToken = null; me = null
     }
@@ -197,6 +208,51 @@ object Api {
     suspend fun lock(j: JoinInfo, locked: Boolean) { call("lock", part(j).put("locked", locked)) }
     suspend fun end(j: JoinInfo) { call("end", part(j)) }
     suspend fun freshIce(j: JoinInfo): List<PeerConnection.IceServer> = parseIce(call("ice", part(j)).optJSONArray("ice") ?: JSONArray())
+
+    // ---------- direct calls between members ----------
+    suspend fun savePushToken(t: String) { call("push_token", tok().put("push", t)) }
+    suspend fun removePushToken(t: String) { call("push_remove", JSONObject().put("push", t)) }
+
+    suspend fun members(): List<Member> {
+        val a = call("members", tok()).optJSONArray("members") ?: JSONArray()
+        return (0 until a.length()).map { val o = a.getJSONObject(it); Member(o.getString("id"), o.optString("name"), o.optString("login"), o.optBoolean("is_admin")) }
+    }
+
+    private fun strings(a: JSONArray?) = if (a == null) emptyList() else (0 until a.length()).map { a.optString(it) }
+
+    /** Rings the members and joins the call room. */
+    suspend fun startCall(ids: List<String>, video: Boolean): Pair<JoinInfo, CallLink> {
+        val r = call("call_start", tok().put("to", JSONArray(ids)).put("video", video))
+        val info = join(r.getString("code"), r.getString("password"), me?.name ?: Prefs.myName)
+        return info to CallLink(r.getString("call_id"), outgoing = true, names = strings(r.optJSONArray("names")))
+    }
+
+    suspend fun invite(j: JoinInfo, ids: List<String>) {
+        call("call_invite", tok().put("pid", j.pid).put("secret", j.secret).put("to", JSONArray(ids)))
+    }
+
+    suspend fun callAnswer(callId: String, accept: Boolean): JSONObject =
+        call("call_answer", tok().put("call_id", callId).put("answer", if (accept) "accept" else "decline"))
+
+    suspend fun answerAndJoin(callId: String): JoinInfo {
+        val r = callAnswer(callId, true)
+        return join(r.getString("code"), r.getString("password"), me?.name ?: Prefs.myName)
+    }
+
+    suspend fun cancelCall(callId: String, missed: Boolean) {
+        call("call_cancel", tok().put("call_id", callId).put("reason", if (missed) "missed" else "cancelled"))
+    }
+
+    suspend fun callHistory(): List<CallLog> {
+        val a = call("call_history", tok()).optJSONArray("calls") ?: JSONArray()
+        return (0 until a.length()).map {
+            val o = a.getJSONObject(it)
+            CallLog(o.getString("id"),
+                try { java.time.OffsetDateTime.parse(o.optString("at")).toInstant().toEpochMilli() } catch (_: Exception) { 0L },
+                o.optBoolean("video"), o.optBoolean("outgoing"), o.optString("status"),
+                strings(o.optJSONArray("names")), strings(o.optJSONArray("ids")), o.optInt("seconds"))
+        }
+    }
 
     /** Uploads a picked file and posts it in the chat. */
     suspend fun sendFile(j: JoinInfo, uri: Uri): Msg = withContext(Dispatchers.IO) {

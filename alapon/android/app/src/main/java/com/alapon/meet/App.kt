@@ -15,17 +15,43 @@ object Config {
     const val FUNCTION_URL = "$SUPABASE_URL/functions/v1/alapon"
     const val DOWNLOAD_URL = "$FUNCTION_URL?download"
     const val CALL_CHANNEL = "alapon_call"
+    const val RING_CHANNEL = "alapon_ring_v1"
+    const val MISSED_CHANNEL = "alapon_missed"
     const val MAX_PEOPLE = 6
 }
 
 class App : Application() {
+    companion object { @Volatile var foreground = false; private var started = 0 }
+
     override fun onCreate() {
         super.onCreate()
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityStarted(a: android.app.Activity) { started++; foreground = started > 0 }
+            override fun onActivityStopped(a: android.app.Activity) { started--; foreground = started > 0 }
+            override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
+            override fun onActivityResumed(a: android.app.Activity) {}
+            override fun onActivityPaused(a: android.app.Activity) {}
+            override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
+            override fun onActivityDestroyed(a: android.app.Activity) {}
+        })
         Prefs.init(this)
         L.init(this)
         Api.init(this)
-        getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel(Config.CALL_CHANNEL, "Meeting", NotificationManager.IMPORTANCE_LOW))
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(Config.CALL_CHANNEL, "Meeting", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(Config.RING_CHANNEL, "Incoming calls", NotificationManager.IMPORTANCE_HIGH).apply {
+            setSound(
+                android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE),
+                android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+            )
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 800, 600, 800, 600)
+            lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+        })
+        nm.createNotificationChannel(NotificationChannel(Config.MISSED_CHANNEL, "Missed calls", NotificationManager.IMPORTANCE_HIGH))
+        Push.init(this)
+        Push.register()
     }
 }
 
@@ -71,6 +97,38 @@ object L {
     fun t(key: String): String = (if (lang == "bn") bn[key] else en[key]) ?: en[key] ?: key
 
     private val bn = mapOf(
+        "members" to "সদস্য",
+        "calls" to "কল",
+        "meetings" to "মিটিং",
+        "incomingVideo" to "ভিডিও কল আসছে",
+        "incomingAudio" to "অডিও কল আসছে",
+        "groupCall" to "গ্রুপ কল",
+        "accept" to "ধরুন",
+        "decline" to "কেটে দিন",
+        "ringing" to "রিং হচ্ছে…",
+        "calling" to "কল করা হচ্ছে…",
+        "declined" to "কল কেটে দেওয়া হয়েছে",
+        "noAnswer" to "কেউ কল ধরেননি",
+        "callEnded" to "কল শেষ হয়েছে",
+        "call_over" to "কলটি আর চালু নেই",
+        "missedCall" to "মিসড কল",
+        "noMembers" to "এখনো কোনো সদস্য নেই। অ্যাডমিন সদস্য যোগ করলে এখানে দেখাবে।",
+        "noCalls" to "এখনো কোনো কল হয়নি",
+        "addPeople" to "যোগ করুন",
+        "addToCall" to "কলে যোগ করুন",
+        "invited" to "রিং পাঠানো হয়েছে",
+        "outgoingCall" to "আউটগোয়িং",
+        "incomingCallLog" to "ইনকামিং",
+        "cancelled" to "বাতিল",
+        "searchMembers" to "সদস্য খুঁজুন",
+        "ringSetup" to "কল এলে রিং ঠিকমতো বাজার জন্য",
+        "ringSetupHint" to "নোটিফিকেশন ও পুরো স্ক্রিনে কল দেখানোর অনুমতি দিন, আর ব্যাটারি সেভার থেকে আলাপনকে বাদ দিন।",
+        "allow" to "অনুমতি দিন",
+        "battery" to "ব্যাটারি সেটিং",
+        "joinWithCode" to "নাম্বার দিয়ে মিটিংয়ে যোগ দিন",
+        "group" to "গ্রুপ",
+        "startGroup" to "গ্রুপ কল",
+        "selectMembers" to "যাদের কল করবেন বেছে নিন (সর্বোচ্চ ৫ জন)",
         "app" to "আলাপন",
         "tagline" to "নিরাপদ ব্যক্তিগত মিটিং",
         "joinMeeting" to "মিটিংয়ে যোগ দিন",
@@ -79,8 +137,8 @@ object L {
         "yourName" to "আপনার নাম",
         "joinVideo" to "ভিডিও কলে যোগ দিন",
         "joinAudio" to "অডিও কলে যোগ দিন",
-        "hostLogin" to "হোস্ট লগইন",
-        "hostArea" to "হোস্ট প্যানেল",
+        "hostLogin" to "সদস্য লগইন",
+        "hostArea" to "আমার মিটিং",
         "loginId" to "লগইন আইডি / মোবাইল",
         "login" to "লগইন",
         "logout" to "লগআউট",
@@ -117,10 +175,10 @@ object L {
         "lockedLabel" to "লক",
         "online" to "জন এখন আছেন",
         "noMeetings" to "এখনো কোনো মিটিং নেই। নতুন মিটিং তৈরি করুন।",
-        "hosts" to "হোস্ট",
-        "manageHosts" to "হোস্ট ব্যবস্থাপনা",
-        "hostsHint" to "যাদের হোস্ট বানাবেন তারা নিজেরা মিটিং তৈরি করতে পারবেন",
-        "addHost" to "নতুন হোস্ট",
+        "hosts" to "সদস্য",
+        "manageHosts" to "সদস্য ব্যবস্থাপনা",
+        "hostsHint" to "সদস্যরা একে অপরকে কল করতে ও মিটিং তৈরি করতে পারবেন",
+        "addHost" to "নতুন সদস্য",
         "fullName" to "নাম",
         "newPassword" to "নতুন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)",
         "keepPassword" to "পাসওয়ার্ড (খালি রাখলে আগেরটাই থাকবে)",
@@ -196,6 +254,38 @@ object L {
     )
 
     private val en = mapOf(
+        "members" to "Members",
+        "calls" to "Calls",
+        "meetings" to "Meetings",
+        "incomingVideo" to "Incoming video call",
+        "incomingAudio" to "Incoming voice call",
+        "groupCall" to "Group call",
+        "accept" to "Answer",
+        "decline" to "Decline",
+        "ringing" to "Ringing…",
+        "calling" to "Calling…",
+        "declined" to "Call declined",
+        "noAnswer" to "No answer",
+        "callEnded" to "Call ended",
+        "call_over" to "This call is no longer active",
+        "missedCall" to "Missed call",
+        "noMembers" to "No members yet. Members the admin adds appear here.",
+        "noCalls" to "No calls yet",
+        "addPeople" to "Add",
+        "addToCall" to "Add to call",
+        "invited" to "Ringing them now",
+        "outgoingCall" to "Outgoing",
+        "incomingCallLog" to "Incoming",
+        "cancelled" to "Cancelled",
+        "searchMembers" to "Search members",
+        "ringSetup" to "So calls ring reliably",
+        "ringSetupHint" to "Allow notifications and full-screen calls, and exclude Alapon from battery saving.",
+        "allow" to "Allow",
+        "battery" to "Battery setting",
+        "joinWithCode" to "Join a meeting with its number",
+        "group" to "Group",
+        "startGroup" to "Group call",
+        "selectMembers" to "Pick who to call (up to 5)",
         "app" to "Alapon",
         "tagline" to "Secure private meetings",
         "joinMeeting" to "Join a meeting",
@@ -204,8 +294,8 @@ object L {
         "yourName" to "Your name",
         "joinVideo" to "Join with video",
         "joinAudio" to "Join audio only",
-        "hostLogin" to "Host login",
-        "hostArea" to "Host panel",
+        "hostLogin" to "Member login",
+        "hostArea" to "My meetings",
         "loginId" to "Login ID / mobile",
         "login" to "Log in",
         "logout" to "Log out",
@@ -242,10 +332,10 @@ object L {
         "lockedLabel" to "Locked",
         "online" to "in the meeting now",
         "noMeetings" to "No meetings yet. Create a new one.",
-        "hosts" to "Hosts",
-        "manageHosts" to "Manage hosts",
-        "hostsHint" to "Hosts can create their own meetings",
-        "addHost" to "New host",
+        "hosts" to "Members",
+        "manageHosts" to "Manage members",
+        "hostsHint" to "Members can call each other and create meetings",
+        "addHost" to "New member",
         "fullName" to "Name",
         "newPassword" to "New password (6+ characters)",
         "keepPassword" to "Password (leave empty to keep)",

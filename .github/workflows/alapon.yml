@@ -1,0 +1,103 @@
+name: Alapon (build APK + backend check)
+
+on:
+  push:
+    branches: [alapon]
+    paths: ["alapon/**", ".github/workflows/alapon.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  backend-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: End-to-end check
+        run: node alapon/tools/e2e.mjs | tee e2e.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: alapon-e2e
+          path: e2e.json
+
+  build:
+    runs-on: ubuntu-latest
+    needs: backend-check
+    if: always()
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Signing key
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_PASSWORD" ]; then
+            echo "KEYSTORE_FILE=$GITHUB_WORKSPACE/android/keystore/tqii-release-2026.p12" >> "$GITHUB_ENV"
+          else
+            echo "::error::KEYSTORE_PASSWORD secret missing"; exit 1
+          fi
+
+      - name: Build release APK
+        id: build
+        working-directory: alapon/android
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: tqii
+          KEY_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          set -o pipefail
+          gradle assembleRelease --console=plain 2>&1 | tee $GITHUB_WORKSPACE/build.log
+
+      - name: Collect APK
+        run: cp alapon/android/app/build/outputs/apk/release/app-release.apk Alapon.apk
+
+      - name: Publish release
+        if: github.ref == 'refs/heads/alapon'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: alapon-v1.0.${{ github.run_number }}
+          name: আলাপন (Alapon) v1.0.${{ github.run_number }}
+          body: |
+            আলাপন — private meetings (video, audio, chat, screen share). Download Alapon.apk and install.
+          files: Alapon.apk
+          make_latest: false
+
+      - name: Save build report to the alapon-ci branch
+        if: always()
+        run: |
+          mkdir -p /tmp/ci && cd /tmp/ci
+          git init -q && git checkout -q -b alapon-ci
+          { echo "run ${{ github.run_number }} build=${{ steps.build.outcome }}"; echo; grep -E "^e: |error:|FAILURE|What went wrong|BUILD" $GITHUB_WORKSPACE/build.log | head -80; echo; echo "---- tail ----"; tail -60 $GITHUB_WORKSPACE/build.log; } > build-report.txt || true
+          ls -la $GITHUB_WORKSPACE/Alapon.apk >> build-report.txt 2>/dev/null || true
+          git add -A && git -c user.name=ci -c user.email=ci@local commit -qm "alapon ci run ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" alapon-ci
+
+  e2e-report:
+    runs-on: ubuntu-latest
+    needs: [backend-check, build]
+    if: always()
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: alapon-e2e
+        continue-on-error: true
+      - name: Add backend report to the alapon-ci branch
+        run: |
+          git clone -q --depth 1 -b alapon-ci "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci || { mkdir ci; cd ci; git init -q; git checkout -q -b alapon-ci; cd ..; }
+          cp e2e.json ci/ 2>/dev/null || echo '{"missing":true}' > ci/e2e.json
+          cd ci && git add -A && git -c user.name=ci -c user.email=ci@local commit -qm "alapon e2e ${{ github.run_number }}" || true
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" alapon-ci

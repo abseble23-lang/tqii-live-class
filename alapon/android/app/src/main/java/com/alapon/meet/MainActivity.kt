@@ -1,0 +1,603 @@
+package com.alapon.meet
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { AppTheme { Root() } }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // a meeting is still running in the background: go back to it
+        if (CallManager.current != null) startActivity(Intent(this, CallActivity::class.java))
+    }
+}
+
+private enum class Screen { Home, Login, Host, Hosts, Settings }
+
+fun toast(ctx: Context, msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+
+fun errText(e: Exception): String = if (e is ApiError) L.t(e.code) else L.t("error")
+
+@Composable
+private fun Root() {
+    var screen by remember { mutableStateOf(Screen.Home) }
+    var host by remember { mutableStateOf<Host?>(Api.me) }
+    var update by remember { mutableStateOf<Updater.Update?>(null) }
+    val ctx = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        try { host = Api.loadMe() } catch (_: Exception) {}
+        update = Updater.check(ctx)
+    }
+
+    BackHandler(enabled = screen != Screen.Home) {
+        screen = when (screen) { Screen.Hosts, Screen.Settings -> Screen.Host; else -> Screen.Home }
+    }
+
+    Column(Modifier.fillMaxSize().background(Ivory)) {
+        when (screen) {
+            Screen.Home -> HomeScreen(host, onHost = { screen = if (host != null) Screen.Host else Screen.Login })
+            Screen.Login -> LoginScreen(onBack = { screen = Screen.Home }) { host = it; screen = Screen.Host }
+            Screen.Host -> HostScreen(host!!, onBack = { screen = Screen.Home }, onHosts = { screen = Screen.Hosts }, onSettings = { screen = Screen.Settings })
+            Screen.Hosts -> HostsScreen(host!!, onBack = { screen = Screen.Host })
+            Screen.Settings -> SettingsScreen(onBack = { screen = Screen.Host }) { host = null; screen = Screen.Home }
+        }
+    }
+
+    update?.let { u -> UpdateDialog(u) { update = null } }
+}
+
+@Composable
+fun LangSwitch() {
+    Row(Modifier.clip(RoundedCornerShape(50)).background(Color(0x22FFFFFF)).padding(3.dp)) {
+        listOf("bn" to "বাং", "en" to "EN").forEach { (k, label) ->
+            val sel = L.lang == k
+            Text(label, color = if (sel) Night else Ivory, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (sel) AccentLight else Color.Transparent)
+                    .clickable { L.set(k) }.padding(horizontal = 10.dp, vertical = 5.dp))
+        }
+    }
+}
+
+// ---------------- home: join a meeting ----------------
+@Composable
+private fun HomeScreen(host: Host?, onHost: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var code by remember { mutableStateOf(Prefs.lastCode) }
+    var password by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf(Prefs.myName.ifBlank { host?.name ?: "" }) }
+    var busy by remember { mutableStateOf<Boolean?>(null) } // null idle, true video, false audio
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun join(video: Boolean) {
+        val digits = code.filter { it.isDigit() }
+        if (digits.length < 9 || password.isBlank()) { error = L.t("bad_code"); return }
+        if (name.isBlank()) { error = L.t("name"); return }
+        busy = video; error = null
+        scope.launch {
+            try {
+                val info = Api.join(digits, password.trim(), name.trim())
+                Prefs.myName = name.trim(); Prefs.lastCode = digits
+                CallActivity.open(ctx, info, video)
+                password = ""
+            } catch (e: Exception) { error = errText(e) }
+            busy = null
+        }
+    }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        // hero
+        Box(Modifier.fillMaxWidth().background(NightGradient).statusBarsPadding()) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Logo(48.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(L.t("app"), color = Ivory, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                        Text(L.t("tagline"), color = AccentLight, fontSize = 13.sp)
+                    }
+                    LangSwitch()
+                }
+                Spacer(Modifier.height(26.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Feature(Icons.Filled.Videocam, L.t("camera"))
+                    Feature(Icons.Filled.Call, L.t("audioOnly"))
+                    Feature(Icons.Filled.Forum, L.t("chat"))
+                    Feature(Icons.Filled.ScreenShare, L.t("shareScreen"))
+                }
+                Spacer(Modifier.height(30.dp))
+            }
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp).background(AccentGradient))
+        }
+
+        Column(Modifier.padding(16.dp).offset(y = (-6).dp)) {
+            AppCard {
+                Text(L.t("joinMeeting"), fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Ink)
+                Spacer(Modifier.height(14.dp))
+                OutlinedTextField(
+                    code, { v -> code = v.filter { it.isDigit() }.take(9) }, label = { Text(L.t("meetingNo")) },
+                    leadingIcon = { Icon(Icons.Filled.Tag, null) },
+                    visualTransformation = CodeTransformation, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = fieldColors(), shape = RoundedCornerShape(14.dp)
+                )
+                Spacer(Modifier.height(10.dp))
+                PasswordField(password, { password = it }, L.t("password"))
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    name, { name = it.take(40) }, label = { Text(L.t("yourName")) }, leadingIcon = { Icon(Icons.Filled.Person, null) },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(), colors = fieldColors(), shape = RoundedCornerShape(14.dp)
+                )
+                error?.let { Spacer(Modifier.height(10.dp)); Text(it, color = LiveRed, fontSize = 14.sp) }
+                Spacer(Modifier.height(16.dp))
+                PrimaryButton(L.t("joinVideo"), Modifier.fillMaxWidth(), loading = busy == true, enabled = busy == null, icon = Icons.Filled.Videocam) { join(true) }
+                Spacer(Modifier.height(10.dp))
+                SecondaryButton(L.t("joinAudio"), Modifier.fillMaxWidth(), loading = busy == false, enabled = busy == null, icon = Icons.Filled.Call) { join(false) }
+            }
+            Spacer(Modifier.height(14.dp))
+            AppCard(Modifier.clickable(onClick = onHost)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(AccentSoft), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.AdminPanelSettings, null, tint = AccentDeep)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (host != null) L.t("hostArea") else L.t("hostLogin"), fontWeight = FontWeight.Bold, color = Ink, fontSize = 16.sp)
+                        Text(host?.name ?: L.t("hostsHint"), color = Muted, fontSize = 13.sp, maxLines = 2)
+                    }
+                    Icon(Icons.Filled.ChevronRight, null, tint = Muted)
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun Feature(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(72.dp)) {
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(Color(0x1FFFFFFF)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = AccentLight)
+        }
+        Spacer(Modifier.height(5.dp))
+        Text(label, color = Color(0xCCFFFFFF), fontSize = 11.sp, maxLines = 1)
+    }
+}
+
+/** Shows a 9 digit meeting number as "123 456 789" while typing. */
+private object CodeTransformation : VisualTransformation {
+    override fun filter(text: androidx.compose.ui.text.AnnotatedString): androidx.compose.ui.text.input.TransformedText {
+        val raw = text.text
+        val out = buildString { raw.forEachIndexed { i, c -> if (i == 3 || i == 6) append(' '); append(c) } }
+        val map = object : androidx.compose.ui.text.input.OffsetMapping {
+            override fun originalToTransformed(offset: Int) = offset + (if (offset > 6) 2 else if (offset > 3) 1 else 0)
+            override fun transformedToOriginal(offset: Int) = (offset - (if (offset > 8) 2 else if (offset > 4) 1 else 0)).coerceIn(0, raw.length)
+        }
+        return androidx.compose.ui.text.input.TransformedText(androidx.compose.ui.text.AnnotatedString(out), map)
+    }
+}
+
+@Composable
+fun PasswordField(value: String, onChange: (String) -> Unit, label: String) {
+    var show by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value, onChange, label = { Text(label) }, leadingIcon = { Icon(Icons.Filled.Lock, null) },
+        trailingIcon = { IconButton(onClick = { show = !show }) { Icon(if (show) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, null) } },
+        visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
+        singleLine = true, modifier = Modifier.fillMaxWidth(), colors = fieldColors(), shape = RoundedCornerShape(14.dp)
+    )
+}
+
+// ---------------- host login ----------------
+@Composable
+private fun LoginScreen(onBack: () -> Unit, onDone: (Host) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var login by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    BrandHeader(L.t("hostLogin"), L.t("app"), onBack = onBack)
+    Column(Modifier.padding(16.dp)) {
+        AppCard {
+            OutlinedTextField(login, { login = it }, label = { Text(L.t("loginId")) }, leadingIcon = { Icon(Icons.Filled.Person, null) },
+                singleLine = true, modifier = Modifier.fillMaxWidth(), colors = fieldColors(), shape = RoundedCornerShape(14.dp))
+            Spacer(Modifier.height(10.dp))
+            PasswordField(password, { password = it }, L.t("password"))
+            error?.let { Spacer(Modifier.height(10.dp)); Text(it, color = LiveRed) }
+            Spacer(Modifier.height(16.dp))
+            PrimaryButton(L.t("login"), Modifier.fillMaxWidth(), loading = busy, enabled = login.isNotBlank() && password.isNotBlank()) {
+                busy = true; error = null
+                scope.launch {
+                    try { onDone(Api.login(login, password)) } catch (e: Exception) { error = errText(e) }
+                    busy = false
+                }
+            }
+        }
+    }
+}
+
+// ---------------- host panel: meetings ----------------
+@Composable
+private fun HostScreen(host: Host, onBack: () -> Unit, onHosts: () -> Unit, onSettings: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var list by remember { mutableStateOf<List<Meeting>?>(null) }
+    var editing by remember { mutableStateOf<Meeting?>(null) }
+    var creating by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<Meeting?>(null) }
+    var starting by remember { mutableStateOf<String?>(null) }
+
+    suspend fun reload() { try { list = Api.meetings() } catch (e: Exception) { toast(ctx, errText(e)) } }
+    LaunchedEffect(Unit) { while (true) { reload(); kotlinx.coroutines.delay(15_000) } }
+
+    fun start(m: Meeting, video: Boolean) {
+        starting = m.id
+        scope.launch {
+            try {
+                val info = Api.join(m.code, "", host.name)
+                CallActivity.open(ctx, info, video)
+            } catch (e: Exception) { toast(ctx, errText(e)) }
+            starting = null
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            BrandHeader(L.t("hostArea"), host.name, onBack = onBack) {
+                if (host.isAdmin) IconButton(onClick = onHosts) { Icon(Icons.Filled.ManageAccounts, L.t("manageHosts"), tint = Ivory) }
+                IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, L.t("settings"), tint = Ivory) }
+            }
+            val l = list
+            when {
+                l == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = AccentDeep) }
+                l.isEmpty() -> Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+                    Text(L.t("noMeetings"), color = Muted, textAlign = TextAlign.Center)
+                }
+                else -> LazyColumn(contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    item { Text(if (host.isAdmin) L.t("allMeetings") else L.t("myMeetings"), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Ink) }
+                    items(l, key = { it.id }) { m ->
+                        MeetingCard(m, showHost = host.isAdmin, starting = starting == m.id,
+                            onStart = { start(m, it) },
+                            onShare = { shareInvite(ctx, m.code, m.password, m.title) },
+                            onEdit = { editing = m },
+                            onLock = { scope.launch { try { Api.updateMeeting(m.id, locked = !m.locked); reload() } catch (e: Exception) { toast(ctx, errText(e)) } } },
+                            onEndOrOpen = { scope.launch { try { Api.updateMeeting(m.id, status = if (m.status == "open") "ended" else "open"); reload() } catch (e: Exception) { toast(ctx, errText(e)) } } },
+                            onDelete = { deleting = m })
+                    }
+                }
+            }
+        }
+        ExtendedFloatingActionButton(
+            onClick = { creating = true }, containerColor = Night, contentColor = AccentLight,
+            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(18.dp),
+            icon = { Icon(Icons.Filled.Add, null) }, text = { Text(L.t("newMeeting"), fontWeight = FontWeight.Bold) }
+        )
+    }
+
+    if (creating || editing != null) {
+        MeetingDialog(editing, onDismiss = { creating = false; editing = null }) { title, pw ->
+            scope.launch {
+                try {
+                    val e = editing
+                    if (e == null) {
+                        val m = Api.createMeeting(title, pw)
+                        shareInvite(ctx, m.code, m.password, m.title)
+                    } else Api.updateMeeting(e.id, title = title, password = pw.ifBlank { null })
+                    creating = false; editing = null
+                    reload()
+                } catch (ex: Exception) { toast(ctx, errText(ex)) }
+            }
+        }
+    }
+    deleting?.let { m ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text(m.title.ifBlank { formatCode(m.code) }) },
+            text = { Text(L.t("deleteMeeting")) },
+            confirmButton = { TextButton(onClick = { deleting = null; scope.launch { try { Api.deleteMeeting(m.id); reload() } catch (e: Exception) { toast(ctx, errText(e)) } } }) { Text(L.t("delete"), color = LiveRed) } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(L.t("cancel")) } }
+        )
+    }
+}
+
+@Composable
+private fun MeetingCard(
+    m: Meeting, showHost: Boolean, starting: Boolean, onStart: (Boolean) -> Unit, onShare: () -> Unit, onEdit: () -> Unit,
+    onLock: () -> Unit, onEndOrOpen: () -> Unit, onDelete: () -> Unit
+) {
+    val ctx = LocalContext.current
+    var menu by remember { mutableStateOf(false) }
+    AppCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(m.title.ifBlank { L.t("app") }, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (showHost) Text("${L.t("host")}: ${m.hostName}", color = Muted, fontSize = 12.sp)
+            }
+            if (m.status == "open") StatusPill(L.t("open"), AccentDeep) else StatusPill(L.t("endedLabel"), Muted)
+            if (m.locked) { Spacer(Modifier.width(6.dp)); StatusPill(L.t("lockedLabel"), Color(0xFFB7791F)) }
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, null, tint = Muted) }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text(L.t("edit")) }, leadingIcon = { Icon(Icons.Filled.Edit, null) }, onClick = { menu = false; onEdit() })
+                    DropdownMenuItem(text = { Text(if (m.locked) L.t("unlockMeeting") else L.t("lockMeeting")) },
+                        leadingIcon = { Icon(if (m.locked) Icons.Filled.LockOpen else Icons.Filled.Lock, null) }, onClick = { menu = false; onLock() })
+                    DropdownMenuItem(text = { Text(if (m.status == "open") L.t("endMeeting") else L.t("open")) },
+                        leadingIcon = { Icon(if (m.status == "open") Icons.Filled.StopCircle else Icons.Filled.PlayCircle, null) }, onClick = { menu = false; onEndOrOpen() })
+                    DropdownMenuItem(text = { Text(L.t("delete"), color = LiveRed) }, leadingIcon = { Icon(Icons.Filled.Delete, null, tint = LiveRed) }, onClick = { menu = false; onDelete() })
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AccentSoft).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(L.t("meetingNo"), color = Muted, fontSize = 11.sp)
+                Text(formatCode(m.code), color = Ink, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            }
+            Column(Modifier.weight(0.8f)) {
+                Text(L.t("password"), color = Muted, fontSize = 11.sp)
+                Text(m.password, color = Ink, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            }
+            IconButton(onClick = {
+                val cm = ctx.getSystemService(ClipboardManager::class.java)
+                cm.setPrimaryClip(ClipData.newPlainText("meeting", "${L.t("meetingNo")}: ${formatCode(m.code)}\n${L.t("password")}: ${m.password}"))
+                toast(ctx, L.t("copied"))
+            }) { Icon(Icons.Filled.ContentCopy, L.t("copy"), tint = AccentDeep) }
+        }
+        if (m.online > 0) {
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(Accent))
+                Spacer(Modifier.width(6.dp))
+                Text("${m.online} ${L.t("online")}", color = AccentDeep, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PrimaryButton(L.t("start"), Modifier.weight(1f), loading = starting, icon = Icons.Filled.Videocam) { onStart(true) }
+            Box(Modifier.size(54.dp).clip(RoundedCornerShape(16.dp)).background(Night).clickable(enabled = !starting) { onStart(false) }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Call, L.t("joinAudio"), tint = AccentLight)
+            }
+            Box(Modifier.size(54.dp).clip(RoundedCornerShape(16.dp)).background(AccentSoft).clickable(onClick = onShare), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Share, L.t("share"), tint = AccentDeep)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MeetingDialog(m: Meeting?, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
+    var title by remember { mutableStateOf(m?.title ?: "") }
+    var pw by remember { mutableStateOf(m?.password ?: "") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (m == null) L.t("newMeeting") else L.t("edit")) },
+        text = {
+            Column {
+                OutlinedTextField(title, { title = it.take(60) }, label = { Text(L.t("title")) }, placeholder = { Text(L.t("titleHint")) },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(), colors = fieldColors())
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(pw, { pw = it.take(20) }, label = { Text(if (m == null) L.t("passwordOptional") else L.t("password")) },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(), colors = fieldColors())
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(title.trim(), pw.trim()) }) { Text(if (m == null) L.t("create") else L.t("save"), fontWeight = FontWeight.Bold) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(L.t("cancel")) } }
+    )
+}
+
+// ---------------- admin: hosts ----------------
+@Composable
+private fun HostsScreen(me: Host, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var list by remember { mutableStateOf<List<Host>?>(null) }
+    var editing by remember { mutableStateOf<Host?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    suspend fun reload() { try { list = Api.hosts() } catch (e: Exception) { toast(ctx, errText(e)) } }
+    LaunchedEffect(Unit) { reload() }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            BrandHeader(L.t("manageHosts"), L.t("hostsHint"), onBack = onBack)
+            val l = list
+            if (l == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = AccentDeep) }
+            else LazyColumn(contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(l, key = { it.id }) { h ->
+                    AppCard(Modifier.clickable { editing = h }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            InitialAvatar(h.name, 42.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(h.name + if (h.id == me.id) " (${L.t("you")})" else "", fontWeight = FontWeight.Bold, color = Ink)
+                                Text(h.login, color = Muted, fontSize = 13.sp)
+                            }
+                            if (h.isAdmin) StatusPill(L.t("admin"), AccentDeep)
+                            else if (!h.active) StatusPill(L.t("inactive"), LiveRed)
+                            else StatusPill(L.t("active"), AccentDeep)
+                        }
+                    }
+                }
+            }
+        }
+        ExtendedFloatingActionButton(
+            onClick = { adding = true }, containerColor = Night, contentColor = AccentLight,
+            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(18.dp),
+            icon = { Icon(Icons.Filled.PersonAdd, null) }, text = { Text(L.t("addHost"), fontWeight = FontWeight.Bold) }
+        )
+    }
+
+    if (adding || editing != null) {
+        val h = editing
+        var name by remember { mutableStateOf(h?.name ?: "") }
+        var login by remember { mutableStateOf(h?.login ?: "") }
+        var pw by remember { mutableStateOf("") }
+        var active by remember { mutableStateOf(h?.active ?: true) }
+        var isAdmin by remember { mutableStateOf(h?.isAdmin ?: false) }
+        var confirmDelete by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { adding = false; editing = null },
+            title = { Text(if (h == null) L.t("addHost") else h.name) },
+            text = {
+                Column {
+                    OutlinedTextField(name, { name = it }, label = { Text(L.t("fullName")) }, singleLine = true, modifier = Modifier.fillMaxWidth(), colors = fieldColors())
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(login, { login = it }, label = { Text(L.t("loginId")) }, singleLine = true, modifier = Modifier.fillMaxWidth(), colors = fieldColors())
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(pw, { pw = it }, label = { Text(if (h == null) L.t("newPassword") else L.t("keepPassword")) }, singleLine = true, modifier = Modifier.fillMaxWidth(), colors = fieldColors())
+                    if (h?.id != me.id) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(active, { active = it }); Text(L.t("active"))
+                            Spacer(Modifier.width(12.dp))
+                            Checkbox(isAdmin, { isAdmin = it }); Text(L.t("admin"))
+                        }
+                        if (h != null) TextButton(onClick = { confirmDelete = true }) { Text(L.t("delete"), color = LiveRed) }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        try {
+                            Api.saveHost(h?.id, name.trim(), login.trim(), pw, active, isAdmin)
+                            adding = false; editing = null; toast(ctx, L.t("saved")); reload()
+                        } catch (e: Exception) { toast(ctx, errText(e)) }
+                    }
+                }) { Text(L.t("save"), fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { adding = false; editing = null }) { Text(L.t("cancel")) } }
+        )
+        if (confirmDelete && h != null) {
+            AlertDialog(
+                onDismissRequest = { confirmDelete = false },
+                title = { Text(h.name) }, text = { Text("${L.t("delete")}?") },
+                confirmButton = { TextButton(onClick = {
+                    confirmDelete = false
+                    scope.launch { try { Api.deleteHost(h.id); editing = null; reload() } catch (e: Exception) { toast(ctx, errText(e)) } }
+                }) { Text(L.t("delete"), color = LiveRed) } },
+                dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(L.t("cancel")) } }
+            )
+        }
+    }
+}
+
+// ---------------- settings ----------------
+@Composable
+private fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var old by remember { mutableStateOf("") }
+    var new by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    BrandHeader(L.t("settings"), Api.me?.name, onBack = onBack)
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        AppCard {
+            Text(L.t("changePassword"), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Ink)
+            Spacer(Modifier.height(10.dp))
+            PasswordField(old, { old = it }, L.t("oldPassword"))
+            Spacer(Modifier.height(8.dp))
+            PasswordField(new, { new = it }, L.t("newPassword"))
+            Spacer(Modifier.height(12.dp))
+            PrimaryButton(L.t("save"), Modifier.fillMaxWidth(), loading = busy, enabled = old.isNotBlank() && new.length >= 6) {
+                busy = true
+                scope.launch {
+                    try { Api.changePassword(old, new); old = ""; new = ""; toast(ctx, L.t("saved")) } catch (e: Exception) { toast(ctx, errText(e)) }
+                    busy = false
+                }
+            }
+        }
+        AppCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(L.t("language"), fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.weight(1f))
+                Row(Modifier.clip(RoundedCornerShape(50)).background(Night).padding(3.dp)) {
+                    listOf("bn" to "বাংলা", "en" to "English").forEach { (k, label) ->
+                        val sel = L.lang == k
+                        Text(label, color = if (sel) Night else Ivory, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clip(RoundedCornerShape(50)).background(if (sel) AccentLight else Color.Transparent)
+                                .clickable { L.set(k) }.padding(horizontal = 12.dp, vertical = 6.dp))
+                    }
+                }
+            }
+        }
+        AppCard(Modifier.clickable {
+            ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, "${L.t("shareAppText")} ${Config.DOWNLOAD_URL}"), L.t("shareApp")))
+        }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Share, null, tint = AccentDeep); Spacer(Modifier.width(10.dp))
+                Text(L.t("shareApp"), fontWeight = FontWeight.Bold, color = Ink)
+            }
+        }
+        SecondaryButton(L.t("logout"), Modifier.fillMaxWidth(), icon = Icons.Filled.Logout) {
+            scope.launch { Api.logout(); onLoggedOut() }
+        }
+        Text("${L.t("app")} v1.0.${Updater.currentVersion(ctx)}", color = Muted, fontSize = 12.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+    }
+}
+
+// ---------------- update ----------------
+@Composable
+private fun UpdateDialog(u: Updater.Update, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var progress by remember { mutableStateOf<Int?>(null) }
+    AlertDialog(
+        onDismissRequest = { if (progress == null) onDismiss() },
+        title = { Text(L.t("update")) },
+        text = {
+            Column {
+                Text("v1.0.${u.versionCode}")
+                progress?.let { Spacer(Modifier.height(10.dp)); LinearProgressIndicator(progress = { it / 100f }, color = AccentDeep, modifier = Modifier.fillMaxWidth()); Text("${L.t("downloading")} $it%") }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = progress == null, onClick = {
+                if (!Updater.ensureInstallPermission(ctx)) return@TextButton
+                progress = 0
+                scope.launch {
+                    try { val f = Updater.download(ctx, u) { progress = it }; Updater.install(ctx, f); onDismiss() }
+                    catch (e: Exception) { toast(ctx, L.t("error")); progress = null }
+                }
+            }) { Text(L.t("updateNow"), fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { if (progress == null) TextButton(onClick = onDismiss) { Text(L.t("later")) } }
+    )
+}

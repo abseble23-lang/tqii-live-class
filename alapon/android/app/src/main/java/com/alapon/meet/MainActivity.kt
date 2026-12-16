@@ -608,28 +608,12 @@ private fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit) {
 @Composable
 private fun UpdateDialog(u: Updater.Update, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var progress by remember { mutableStateOf<Int?>(null) }
     AlertDialog(
-        onDismissRequest = { if (progress == null) onDismiss() },
+        onDismissRequest = onDismiss,
         title = { Text(L.t("update")) },
-        text = {
-            Column {
-                Text("v1.0.${u.versionCode}")
-                progress?.let { Spacer(Modifier.height(10.dp)); LinearProgressIndicator(progress = { it / 100f }, color = AccentDeep, modifier = Modifier.fillMaxWidth()); Text("${L.t("downloading")} $it%") }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = progress == null, onClick = {
-                if (!Updater.ensureInstallPermission(ctx)) return@TextButton
-                progress = 0
-                scope.launch {
-                    try { val f = Updater.download(ctx, u) { progress = it }; Updater.install(ctx, f); onDismiss() }
-                    catch (e: Exception) { toast(ctx, L.t("error")); progress = null }
-                }
-            }) { Text(L.t("updateNow"), fontWeight = FontWeight.Bold) }
-        },
-        dismissButton = { if (progress == null) TextButton(onClick = onDismiss) { Text(L.t("later")) } }
+        text = { Text("v1.0.${u.versionCode}\n\n${L.t("updateHow")}") },
+        confirmButton = { TextButton(onClick = { Updater.openDownload(ctx, u); onDismiss() }) { Text(L.t("updateNow"), fontWeight = FontWeight.Bold) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(L.t("later")) } }
     )
 }
 
@@ -777,11 +761,9 @@ private fun RingSetupCard() {
             }
             SetupStep(2, L.t("setupStep2"), autoOpened) { autoOpened = true; openAutostart(ctx) }
             SetupStep(3, L.t("setupStep3"), batteryOk) {
-                try {
-                    @android.annotation.SuppressLint("BatteryLife")
-                    val i = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:${ctx.packageName}"))
-                    ctx.startActivity(i)
-                } catch (_: Exception) { openAppSettings(ctx) }
+                // open the system list; the person picks আলাপন → "Don't optimize" / "No restrictions"
+                try { ctx.startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                catch (_: Exception) { openAppSettings(ctx) }
             }
             if (isXiaomi) SetupStep(4, L.t("setupStep4"), lockOpened) { lockOpened = true; openLockScreenPermissions(ctx) }
             Spacer(Modifier.height(4.dp))

@@ -116,12 +116,13 @@ object L {
 
     private val bn = mapOf(
         "readyForCalls" to "কল পেতে প্রস্তুত",
+        "updateHow" to ""আপডেট করুন" চাপলে নতুন ফাইল নামবে। নামা শেষ হলে ফাইলটা খুলে ইনস্টল করুন, আপনার লগইন ও তথ্য ঠিক থাকবে।",
         "standbyTitle" to "কল পেতে সবসময় প্রস্তুত থাকুন",
         "standbyHint" to "চালু থাকলে কেউ কল দিলে সাথে সাথে রিং বাজবে। নোটিফিকেশন বারে ছোট একটা চিহ্ন থাকবে।",
         "setupTitle" to "কল ঠিকমতো পেতে ৩টি কাজ করুন",
         "setupStep1" to "নোটিফিকেশন ও পুরো স্ক্রিনে কল দেখানোর অনুমতি",
         "setupStep2" to "অটোস্টার্ট চালু করুন (Xiaomi, Oppo, Vivo, Honor ফোনে জরুরি)",
-        "setupStep3" to "ব্যাটারি সেভার থেকে আলাপনকে বাদ দিন",
+        "setupStep3" to "ব্যাটারি: তালিকায় আলাপন বেছে \"No restrictions / Don't optimize\" দিন",
         "setupStep4" to "লক স্ক্রিনে দেখানো ও পপ-আপ উইন্ডোর অনুমতি দিন",
         "openSettings" to "খুলুন",
         "done" to "হয়ে গেছে",
@@ -285,6 +286,7 @@ object L {
 
     private val en = mapOf(
         "readyForCalls" to "Ready for calls",
+        "updateHow" to "Tap Update to download the new file. When it finishes, open it to install; your login and data stay.",
         "standbyTitle" to "Always be ready for calls",
         "standbyHint" to "When on, calls ring instantly. A small icon stays in the notification bar.",
         "setupTitle" to "3 steps so calls always ring",

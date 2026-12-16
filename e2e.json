@@ -1,0 +1,16 @@
+{
+  "wrongPassword": "bad_code",
+  "joinA": "ok",
+  "joinB": "ok",
+  "turn": "relay ok",
+  "realtimeJoinA": "ok ",
+  "realtimeJoinB": "ok",
+  "presenceSeenByA": 2,
+  "signalReceivedByB": true,
+  "chat": "ok",
+  "chatSeenByB": true,
+  "uploadPut": 200,
+  "fileDownload": "200 hello from CI",
+  "heartbeatPeople": 2,
+  "latestRelease": "alapon-v1.0.6"
+}

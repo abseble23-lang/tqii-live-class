@@ -155,7 +155,7 @@ class CallManager(private val ctx: Context, val info: JoinInfo, videoMode: Boole
             }
         }
         if (link?.outgoing == true) scope.launch {
-            delay(45_000)
+            delay(55_000)
             if (!hadPeers && ended.value == null) {
                 try { Api.cancelCall(link.callId, missed = true) } catch (_: Exception) {}
                 ended.value = "noAnswer"

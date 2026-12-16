@@ -83,11 +83,16 @@ object Api {
     private fun tok() = JSONObject().put("token", Prefs.hostToken ?: "")
 
     private fun parseHost(o: JSONObject) = Host(o.getString("id"), o.optString("name"), o.optString("login"),
-        o.optBoolean("is_admin"), o.optBoolean("active", true))
+        o.optBoolean("is_admin"), o.optBoolean("active", true)).also { h ->
+            // only for the logged-in member (login / me), never for lists of others
+            if (o.optString("inbox").isNotBlank() && (me == null || me?.id == h.id)) Prefs.inbox = o.optString("inbox")
+        }
 
     suspend fun login(login: String, password: String): Host {
         val r = call("login", JSONObject().put("login", login.trim()).put("password", password))
         Prefs.hostToken = r.getString("token")
+        me = null
+        Prefs.inbox = r.getJSONObject("host").optString("inbox")
         return parseHost(r.getJSONObject("host")).also { me = it }
     }
 
@@ -103,7 +108,7 @@ object Api {
     suspend fun logout() {
         Push.unregister()
         try { call("logout", tok()) } catch (_: Exception) {}
-        Prefs.hostToken = null; me = null
+        Prefs.hostToken = null; me = null; Prefs.inbox = ""
     }
 
     suspend fun changePassword(old: String, new: String) { call("change_password", tok().put("old", old).put("new", new)) }

@@ -2,10 +2,12 @@
 -- every call is a hidden meeting (is_call) whose number + password only the server hands out.
 -- Any answer may carry `_push` ({tokens, data}); the edge function sends it with Firebase and removes it.
 
+-- every member also has a private realtime inbox (alter table alapon.hosts add column inbox uuid not null default gen_random_uuid())
 create or replace function alapon._push(ids uuid[], data jsonb) returns jsonb
 language sql as $$
   select case when ids is null or cardinality(ids) = 0 then null else jsonb_build_object(
     'tokens', coalesce((select jsonb_agg(token) from alapon.push_tokens where host_id = any(ids)), '[]'::jsonb),
+    'inboxes', coalesce((select jsonb_agg('alapon-inbox:' || inbox) from alapon.hosts where id = any(ids)), '[]'::jsonb),
     'data', data) end
 $$;
 
@@ -28,7 +30,7 @@ declare ids uuid[]; cid uuid; who text;
 begin
   with x as (
     update alapon.call_members set status = 'missed'
-     where status = 'ringing' and at < now() - interval '50 seconds'
+     where status = 'ringing' and at < now() - interval '60 seconds'
        and call_id in (select id from alapon.calls where meeting_id = mid)
     returning host_id, call_id)
   select array_agg(host_id), max(call_id::text)::uuid into ids, cid from x;

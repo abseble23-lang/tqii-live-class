@@ -17,6 +17,7 @@ object Config {
     const val CALL_CHANNEL = "alapon_call"
     const val RING_CHANNEL = "alapon_ring_v1"
     const val MISSED_CHANNEL = "alapon_missed"
+    const val READY_CHANNEL = "alapon_ready"
     const val MAX_PEOPLE = 6
 }
 
@@ -50,8 +51,10 @@ class App : Application() {
             lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
         })
         nm.createNotificationChannel(NotificationChannel(Config.MISSED_CHANNEL, "Missed calls", NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(Config.READY_CHANNEL, "Ready for calls", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) })
         Push.init(this)
         Push.register()
+        StandbyService.start(this)
     }
 }
 
@@ -72,6 +75,21 @@ object Prefs {
     var myName: String
         get() = sp.getString("name", "") ?: ""
         set(v) { sp.edit().putString("name", v).apply() }
+
+    /** this member's private realtime inbox (calls ring through it while the app runs) */
+    var inbox: String
+        get() = sp.getString("inbox", "") ?: ""
+        set(v) { sp.edit().putString("inbox", v).apply() }
+
+    /** keep the "ready for calls" connection running */
+    var standby: Boolean
+        get() = sp.getBoolean("standby", true)
+        set(v) { sp.edit().putBoolean("standby", v).apply() }
+
+    /** the member went through the phone setup (autostart etc.) */
+    var setupDone: Boolean
+        get() = sp.getBoolean("setup_done", false)
+        set(v) { sp.edit().putBoolean("setup_done", v).apply() }
 
     var lastCode: String
         get() = sp.getString("last_code", "") ?: ""
@@ -97,7 +115,19 @@ object L {
     fun t(key: String): String = (if (lang == "bn") bn[key] else en[key]) ?: en[key] ?: key
 
     private val bn = mapOf(
-        "members" to "সদস্য",
+        "readyForCalls" to "কল পেতে প্রস্তুত",
+        "standbyTitle" to "কল পেতে সবসময় প্রস্তুত থাকুন",
+        "standbyHint" to "চালু থাকলে কেউ কল দিলে সাথে সাথে রিং বাজবে। নোটিফিকেশন বারে ছোট একটা চিহ্ন থাকবে।",
+        "setupTitle" to "কল ঠিকমতো পেতে ৩টি কাজ করুন",
+        "setupStep1" to "নোটিফিকেশন ও পুরো স্ক্রিনে কল দেখানোর অনুমতি",
+        "setupStep2" to "অটোস্টার্ট চালু করুন (Xiaomi, Oppo, Vivo, Honor ফোনে জরুরি)",
+        "setupStep3" to "ব্যাটারি সেভার থেকে আলাপনকে বাদ দিন",
+        "setupStep4" to "লক স্ক্রিনে দেখানো ও পপ-আপ উইন্ডোর অনুমতি দিন",
+        "openSettings" to "খুলুন",
+        "done" to "হয়ে গেছে",
+        "ok" to "ঠিক আছে",
+        "setupTip" to "পরামর্শ: সাম্প্রতিক অ্যাপের তালিকা থেকে আলাপনকে লক (🔒) করে রাখুন, সোয়াইপ করে বন্ধ করবেন না।",
+        "joiningCall" to "কলে যুক্ত হচ্ছে…",
         "calls" to "কল",
         "meetings" to "মিটিং",
         "incomingVideo" to "ভিডিও কল আসছে",
@@ -254,7 +284,19 @@ object L {
     )
 
     private val en = mapOf(
-        "members" to "Members",
+        "readyForCalls" to "Ready for calls",
+        "standbyTitle" to "Always be ready for calls",
+        "standbyHint" to "When on, calls ring instantly. A small icon stays in the notification bar.",
+        "setupTitle" to "3 steps so calls always ring",
+        "setupStep1" to "Allow notifications and full-screen calls",
+        "setupStep2" to "Turn on Autostart (needed on Xiaomi, Oppo, Vivo, Honor)",
+        "setupStep3" to "Exclude Alapon from battery saving",
+        "setupStep4" to "Allow show on lock screen and pop-up windows",
+        "openSettings" to "Open",
+        "done" to "Done",
+        "ok" to "OK",
+        "setupTip" to "Tip: lock Alapon in the recent apps list instead of swiping it away.",
+        "joiningCall" to "Joining the call…",
         "calls" to "Calls",
         "meetings" to "Meetings",
         "incomingVideo" to "Incoming video call",

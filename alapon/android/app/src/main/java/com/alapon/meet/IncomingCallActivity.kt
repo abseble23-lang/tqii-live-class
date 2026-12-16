@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
 
@@ -84,22 +85,27 @@ class IncomingCallActivity : ComponentActivity() {
     private fun accept(name: String, video: Boolean) {
         if (busy) return
         busy = true
-        Push.cancelRing(this, callId)
+        // stop the ringing notification only; this screen stays until the call screen is open
+        Push.stopRinging(this, callId)
+        setContent { AppTheme { JoiningScreen(name) } }
         if (Build.VERSION.SDK_INT >= 26) getSystemService(KeyguardManager::class.java)?.requestDismissKeyguard(this, null)
-        lifecycleScope.launch {
+        val id = callId
+        val app = applicationContext
+        // app-wide scope: joining must finish even if this screen goes away
+        CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
             try {
-                val info = Api.answerAndJoin(callId)
-                CallActivity.open(this@IncomingCallActivity, info, video, CallLink(callId, outgoing = false, names = listOf(name)))
+                val info = Api.answerAndJoin(id)
+                CallActivity.open(app, info, video, CallLink(id, outgoing = false, names = listOf(name)))
             } catch (e: Exception) {
-                Toast.makeText(this@IncomingCallActivity, errText(e), Toast.LENGTH_LONG).show()
+                Toast.makeText(app, errText(e), Toast.LENGTH_LONG).show()
             }
-            finish()
+            if (!isFinishing) finish()
         }
     }
 
     private fun decline() {
         val id = callId
-        Push.cancelRing(this, id)
+        Push.stopRinging(this, id)
         CoroutineScope(Dispatchers.IO).launch { try { Api.callAnswer(id, false) } catch (_: Exception) {} }
         finish()
     }
@@ -107,6 +113,21 @@ class IncomingCallActivity : ComponentActivity() {
     override fun onDestroy() {
         if (current?.get() === this) current = null
         super.onDestroy()
+    }
+}
+
+@Composable
+fun JoiningScreen(name: String) {
+    Column(Modifier.fillMaxSize().background(NightGradient), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Box(Modifier.size(120.dp).clip(CircleShape).background(AccentGradient), contentAlignment = Alignment.Center) {
+            Text(name.trim().take(1).uppercase(), color = Night, fontSize = 52.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(18.dp))
+        Text(name, color = Ivory, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(14.dp))
+        CircularProgressIndicator(color = AccentLight)
+        Spacer(Modifier.height(10.dp))
+        Text(L.t("joiningCall"), color = AccentLight)
     }
 }
 

@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        StandbyService.start(this) // allowed now: the app is in the foreground
         // a meeting is still running in the background: go back to it
         if (CallManager.current != null) startActivity(Intent(this, CallActivity::class.java))
     }
@@ -555,6 +556,25 @@ private fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit) {
             }
         }
         AppCard {
+            var standby by remember { mutableStateOf(Prefs.standby) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(L.t("standbyTitle"), fontWeight = FontWeight.Bold, color = Ink)
+                    Text(L.t("standbyHint"), color = Muted, fontSize = 12.sp)
+                }
+                Switch(standby, {
+                    standby = it; Prefs.standby = it
+                    if (it) StandbyService.start(ctx) else StandbyService.stop(ctx)
+                }, colors = SwitchDefaults.colors(checkedTrackColor = AccentDeep))
+            }
+        }
+        AppCard(Modifier.clickable { Prefs.setupDone = false; openAutostart(ctx) }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.NotificationsActive, null, tint = AccentDeep); Spacer(Modifier.width(10.dp))
+                Text(L.t("setupStep2"), fontWeight = FontWeight.Bold, color = Ink)
+            }
+        }
+        AppCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(L.t("language"), fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.weight(1f))
                 Row(Modifier.clip(RoundedCornerShape(50)).background(Night).padding(3.dp)) {
@@ -577,6 +597,7 @@ private fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit) {
             }
         }
         SecondaryButton(L.t("logout"), Modifier.fillMaxWidth(), icon = Icons.Filled.Logout) {
+            StandbyService.stop(ctx)
             scope.launch { Api.logout(); onLoggedOut() }
         }
         Text("${L.t("app")} v1.0.${Updater.currentVersion(ctx)}", color = Muted, fontSize = 12.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
@@ -618,11 +639,16 @@ private fun UpdateDialog(u: Updater.Update, onDismiss: () -> Unit) {
 private fun MemberHome(host: Host, onHosts: () -> Unit, onSettings: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val ctx = LocalContext.current
-    val notifPerm = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
+    // ask once for everything a call needs, so answering a call never stops at a permission question
+    val perms = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) {
+        StandbyService.start(ctx)
+    }
     LaunchedEffect(Unit) {
-        if (android.os.Build.VERSION.SDK_INT >= 33 &&
-            androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
-            notifPerm.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        val need = mutableListOf(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.CAMERA)
+        if (android.os.Build.VERSION.SDK_INT >= 33) need += android.Manifest.permission.POST_NOTIFICATIONS
+        if (android.os.Build.VERSION.SDK_INT >= 31) need += android.Manifest.permission.BLUETOOTH_CONNECT
+        val missing = need.filter { androidx.core.content.ContextCompat.checkSelfPermission(ctx, it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) perms.launch(missing.toTypedArray()) else StandbyService.start(ctx)
     }
     Column(Modifier.fillMaxSize()) {
         BrandHeader(L.t("app"), host.name) {
@@ -657,6 +683,64 @@ private suspend fun startCall(ctx: Context, ids: List<String>, video: Boolean) {
     } catch (e: Exception) { toast(ctx, errText(e)) }
 }
 
+/** Opens the phone maker's "Autostart" page; falls back to the app's own settings page. */
+fun openAutostart(ctx: Context) {
+    val pkg = ctx.packageName
+    val tries = listOf(
+        "com.miui.securitycenter" to "com.miui.permcenter.autostart.AutoStartManagementActivity",
+        "com.coloros.safecenter" to "com.coloros.safecenter.permission.startup.StartupAppListActivity",
+        "com.coloros.safecenter" to "com.coloros.safecenter.startupapp.StartupAppListActivity",
+        "com.oplus.safecenter" to "com.oplus.safecenter.startupapp.StartupAppListActivity",
+        "com.oppo.safe" to "com.oppo.safe.permission.startup.StartupAppListActivity",
+        "com.vivo.permissionmanager" to "com.vivo.permissionmanager.activity.BgStartUpManagerActivity",
+        "com.iqoo.secure" to "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity",
+        "com.hihonor.systemmanager" to "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+        "com.huawei.systemmanager" to "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+        "com.huawei.systemmanager" to "com.huawei.systemmanager.optimize.process.ProtectActivity",
+        "com.asus.mobilemanager" to "com.asus.mobilemanager.autostart.AutoStartActivity",
+        "com.transsion.phonemaster" to "com.itel.autobootmanager.activity.AutoBootMgrActivity",
+    )
+    for ((p, c) in tries) {
+        try {
+            ctx.startActivity(Intent().setClassName(p, c).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return
+        } catch (_: Exception) {}
+    }
+    openAppSettings(ctx)
+}
+
+fun openAppSettings(ctx: Context) {
+    try {
+        ctx.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${ctx.packageName}"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: Exception) {}
+}
+
+/** Xiaomi: "Show on lock screen" + "Display pop-up windows while running in background". */
+fun openLockScreenPermissions(ctx: Context) {
+    try {
+        ctx.startActivity(Intent("miui.intent.action.APP_PERM_EDITOR")
+            .setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity")
+            .putExtra("extra_pkgname", ctx.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: Exception) { openAppSettings(ctx) }
+}
+
+private val isXiaomi get() = android.os.Build.MANUFACTURER.lowercase().let { it.contains("xiaomi") || it.contains("redmi") || it.contains("poco") }
+
+@Composable
+private fun SetupStep(n: Int, text: String, ok: Boolean, onOpen: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(26.dp).clip(CircleShape).background(if (ok) Accent else Color(0xFFF2C14E)), contentAlignment = Alignment.Center) {
+            if (ok) Icon(Icons.Filled.Check, null, tint = Night, modifier = Modifier.size(16.dp))
+            else Text("$n", color = Night, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(text, color = Ink, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        if (!ok) TextButton(onClick = onOpen) { Text(L.t("openSettings"), fontWeight = FontWeight.Bold, color = AccentDeep) }
+    }
+}
+
+/** Step-by-step setup so calls always ring, with buttons that open each phone setting. */
 @Composable
 private fun RingSetupCard() {
     val ctx = LocalContext.current
@@ -671,7 +755,10 @@ private fun RingSetupCard() {
     val pm = ctx.getSystemService(android.os.PowerManager::class.java)
     val notifOk = remember(tick) { nm.areNotificationsEnabled() && Push.canFullScreen(ctx) }
     val batteryOk = remember(tick) { pm.isIgnoringBatteryOptimizations(ctx.packageName) }
-    if (notifOk && batteryOk) return
+    var autoOpened by remember { mutableStateOf(false) }
+    var lockOpened by remember { mutableStateOf(false) }
+    var done by remember { mutableStateOf(Prefs.setupDone) }
+    if (done && notifOk && batteryOk) return
     Card(
         Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp), shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF6E0))
@@ -679,25 +766,28 @@ private fun RingSetupCard() {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.NotificationsActive, null, tint = Color(0xFFB7791F)); Spacer(Modifier.width(8.dp))
-                Text(L.t("ringSetup"), fontWeight = FontWeight.Bold, color = Ink)
+                Text(L.t("setupTitle"), fontWeight = FontWeight.Bold, color = Ink)
             }
+            Spacer(Modifier.height(6.dp))
+            SetupStep(1, L.t("setupStep1"), notifOk) {
+                val i = if (nm.areNotificationsEnabled() && android.os.Build.VERSION.SDK_INT >= 34)
+                    Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, android.net.Uri.parse("package:${ctx.packageName}"))
+                else Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                try { ctx.startActivity(i) } catch (_: Exception) { openAppSettings(ctx) }
+            }
+            SetupStep(2, L.t("setupStep2"), autoOpened) { autoOpened = true; openAutostart(ctx) }
+            SetupStep(3, L.t("setupStep3"), batteryOk) {
+                try {
+                    @android.annotation.SuppressLint("BatteryLife")
+                    val i = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:${ctx.packageName}"))
+                    ctx.startActivity(i)
+                } catch (_: Exception) { openAppSettings(ctx) }
+            }
+            if (isXiaomi) SetupStep(4, L.t("setupStep4"), lockOpened) { lockOpened = true; openLockScreenPermissions(ctx) }
             Spacer(Modifier.height(4.dp))
-            Text(L.t("ringSetupHint"), color = Muted, fontSize = 13.sp)
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!notifOk) OutlinedButton(onClick = {
-                    val i = if (nm.areNotificationsEnabled() && android.os.Build.VERSION.SDK_INT >= 34)
-                        Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, android.net.Uri.parse("package:${ctx.packageName}"))
-                    else Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName)
-                    try { ctx.startActivity(i) } catch (_: Exception) {}
-                }) { Text(L.t("allow")) }
-                if (!batteryOk) OutlinedButton(onClick = {
-                    try {
-                        @android.annotation.SuppressLint("BatteryLife")
-                        val i = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:${ctx.packageName}"))
-                        ctx.startActivity(i)
-                    } catch (_: Exception) {}
-                }) { Text(L.t("battery")) }
+            Text(L.t("setupTip"), color = Muted, fontSize = 12.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { Prefs.setupDone = true; done = true }) { Text(L.t("done"), color = AccentDeep, fontWeight = FontWeight.Bold) }
             }
         }
     }

@@ -80,18 +80,26 @@ object Push {
             .setContentIntent(full)
             .setOngoing(true)
             .setAutoCancel(false)
-            .setTimeoutAfter(50_000)
+            .setTimeoutAfter(60_000)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .addAction(Notification.Action.Builder(null, L.t("decline"), decline).build())
             .addAction(Notification.Action.Builder(null, L.t("accept"), accept).build())
             .build()
         n.flags = n.flags or Notification.FLAG_INSISTENT // keep ringing until answered or cancelled
         try { ctx.getSystemService(NotificationManager::class.java).notify(ringId(c.callId), n) } catch (e: SecurityException) { Log.w("Push", "notify", e) }
-        if (App.foreground) try { ctx.startActivity(intent("show")) } catch (_: Exception) {}
+        // open the full incoming screen directly when we may (app open, or phone allows it)
+        if (App.foreground || !isScreenInteractive(ctx)) try { ctx.startActivity(intent("show")) } catch (_: Exception) {}
     }
 
-    fun cancelRing(ctx: Context, callId: String) {
+    /** Stops the ringing notification (the incoming screen stays open). */
+    fun stopRinging(ctx: Context, callId: String) {
+        synchronized(shown) { shown.add(callId) }
         ctx.getSystemService(NotificationManager::class.java).cancel(ringId(callId))
+    }
+
+    /** The caller gave up: stop ringing and close the incoming screen. */
+    fun cancelRing(ctx: Context, callId: String) {
+        stopRinging(ctx, callId)
         IncomingCallActivity.closeFor(callId)
     }
 
@@ -110,6 +118,8 @@ object Push {
             .build()
         try { ctx.getSystemService(NotificationManager::class.java).notify(ringId(callId) + 3, n) } catch (_: SecurityException) {}
     }
+
+    private fun isScreenInteractive(ctx: Context) = ctx.getSystemService(android.os.PowerManager::class.java).isInteractive
 
     fun canFullScreen(ctx: Context): Boolean =
         Build.VERSION.SDK_INT < 34 || ctx.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()

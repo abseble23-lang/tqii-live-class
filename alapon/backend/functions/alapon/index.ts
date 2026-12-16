@@ -80,11 +80,26 @@ async function googleToken(sa: any): Promise<string> {
   return j.access_token;
 }
 
+/** Second, faster path: phones that have আলাপন running listen on their own realtime "inbox". */
+async function sendInbox(topics: string[], data: Record<string, string>) {
+  if (!topics.length) return;
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  try {
+    const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/realtime/v1/api/broadcast`, {
+      method: "POST",
+      headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: topics.map((topic) => ({ topic, event: data.type || "push", payload: data, private: false })) }),
+    });
+    if (!r.ok) console.error("inbox broadcast", r.status, (await r.text()).slice(0, 200));
+  } catch (e) { console.error("inbox broadcast", e); }
+}
+
 async function sendPush(push: any) {
   const tokens: string[] = Array.isArray(push?.tokens) ? push.tokens : [];
-  if (!tokens.length) return { sent: 0 };
   const data: Record<string, string> = {};
-  for (const [k, v] of Object.entries(push.data ?? {})) data[k] = String(v ?? "");
+  for (const [k, v] of Object.entries(push?.data ?? {})) data[k] = String(v ?? "");
+  const inbox = sendInbox(Array.isArray(push?.inboxes) ? push.inboxes : [], data);
+  if (!tokens.length) { await inbox; return { sent: 0 }; }
   const [sec] = await sql`select value from public.live_secrets where key = 'fcm_service_account'`;
   const sa = typeof sec.value === "string" ? JSON.parse(sec.value) : sec.value;
   const access = await googleToken(sa);
@@ -100,6 +115,7 @@ async function sendPush(push: any) {
     errors.push(r.status + " " + t.slice(0, 120));
     if (r.status === 404 || /UNREGISTERED/.test(t)) await sql`delete from alapon.push_tokens where token = ${token}`;
   }));
+  await inbox;
   if (errors.length) console.error("push errors", errors);
   return { sent, errors };
 }

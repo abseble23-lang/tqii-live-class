@@ -1,0 +1,67 @@
+run 8 build=success
+
+e: The daemon has terminated unexpectedly on startup attempt #1 with error code: 0. The daemon process output:
+BUILD SUCCESSFUL in 3m 52s
+
+---- tail ----
+> Task :app:mergeReleaseNativeLibs
+> Task :app:checkReleaseDuplicateClasses
+> Task :app:processReleaseManifestForPackage
+> Task :app:mergeReleaseArtProfile
+
+> Task :app:stripReleaseDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libjingle_peerconnection_so.so, libxeno_native.so.
+
+> Task :app:mergeReleaseStartupProfile
+> Task :app:mergeReleaseShaders
+> Task :app:compileReleaseShaders NO-SOURCE
+> Task :app:generateReleaseAssets UP-TO-DATE
+> Task :app:extractReleaseNativeSymbolTables
+> Task :app:mergeReleaseAssets
+> Task :app:mergeReleaseNativeDebugMetadata NO-SOURCE
+> Task :app:compressReleaseAssets
+> Task :app:extractReleaseVersionControlInfo
+> Task :app:processReleaseResources
+> Task :app:collectReleaseDependencies
+> Task :app:sdkReleaseDependencyData
+> Task :app:validateSigningRelease
+> Task :app:writeReleaseAppMetadata
+> Task :app:writeReleaseSigningConfigVersions
+> Task :app:convertLinkedResourcesToProtoRelease
+
+> Task :app:compileReleaseKotlin
+e: The daemon has terminated unexpectedly on startup attempt #1 with error code: 0. The daemon process output:
+    1. Kotlin compile daemon is ready
+w: file:///home/runner/work/tqii-live-class/tqii-live-class/alapon/android/app/src/main/java/com/alapon/meet/CallActivity.kt:381:39 'val Icons.Filled.ScreenShare: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ScreenShare.
+w: file:///home/runner/work/tqii-live-class/tqii-live-class/alapon/android/app/src/main/java/com/alapon/meet/CallActivity.kt:401:68 'val Icons.Filled.VolumeUp: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.VolumeUp.
+w: file:///home/runner/work/tqii-live-class/tqii-live-class/alapon/android/app/src/main/java/com/alapon/meet/CallActivity.kt:442:58 'val Icons.Filled.StopScreenShare: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.StopScreenShare.
+w: file:///home/runner/work/tqii-live-class/tqii-live-class/alapon/android/app/src/main/java/com/alapon/meet/CallActivity.kt:442:92 'val Icons.Filled.ScreenShare: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ScreenShare.
+w: file:///home/runner/work/tqii-live-class/tqii-live-class/alapon/android/app/src/main/java/com/alapon/meet/MainActivity.kt:151:42 'val Icons.Filled.ScreenShare: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ScreenShare.
+w: file:///home/runner/work/tqii-live-class/tqii-live-class/alapon/android/app/src/main/java/com/alapon/meet/MainActivity.kt:599:85 'val Icons.Filled.Logout: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.Logout.
+w: file:///home/runner/work/tqii-live-class/tqii-live-class/alapon/android/app/src/main/java/com/alapon/meet/MainActivity.kt:732:50 'val LocalLifecycleOwner: ProvidableCompositionLocal<LifecycleOwner>' is deprecated. Moved to lifecycle-runtime-compose library in androidx.lifecycle.compose package.
+w: file:///home/runner/work/tqii-live-class/tqii-live-class/alapon/android/app/src/main/java/com/alapon/meet/MainActivity.kt:860:63 'val Icons.Filled.CallMissed: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.CallMissed.
+w: file:///home/runner/work/tqii-live-class/tqii-live-class/alapon/android/app/src/main/java/com/alapon/meet/MainActivity.kt:860:102 'val Icons.Filled.CallMade: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.CallMade.
+w: file:///home/runner/work/tqii-live-class/tqii-live-class/alapon/android/app/src/main/java/com/alapon/meet/MainActivity.kt:860:133 'val Icons.Filled.CallReceived: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.CallReceived.
+
+> Task :app:compileReleaseJavaWithJavac
+> Task :app:generateReleaseLintVitalReportModel
+> Task :app:mergeReleaseGeneratedProguardFiles
+> Task :app:processReleaseJavaRes
+> Task :app:expandReleaseArtProfileWildcards
+> Task :app:mergeReleaseJavaResource
+> Task :app:lintVitalAnalyzeRelease
+> Task :app:minifyReleaseWithR8
+> Task :app:lintVitalReportRelease
+> Task :app:lintVitalRelease
+> Task :app:compileReleaseArtProfile
+> Task :app:shrinkReleaseRes
+> Task :app:convertShrunkResourcesToBinaryRelease
+> Task :app:optimizeReleaseResources
+> Task :app:packageRelease
+> Task :app:createReleaseApkListingFileRedirect
+> Task :app:assembleRelease
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/build-1797397505818.json
+
+BUILD SUCCESSFUL in 3m 52s
+51 actionable tasks: 51 executed
+-rw-r--r-- 1 runner runner 58863373 Dec 16 05:08 /home/runner/work/tqii-live-class/tqii-live-class/Alapon.apk

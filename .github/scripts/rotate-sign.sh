@@ -13,6 +13,20 @@ if [ -z "${NEW_KEYSTORE_FILE:-}" ] || [ -z "${KEYSTORE_FILE:-}" ]; then
   exit 0
 fi
 
+# Check each keystore first so a bad secret is named clearly.
+check_ks() { # file, password-env-name, secret names
+  if keytool -list -keystore "$1" -storetype PKCS12 -storepass:env "$2" >/dev/null 2>&1; then
+    echo "OK: $3 opens with $2 (sha256 $(sha256sum "$1" | cut -c1-16))"
+  else
+    echo "::error::$3 does not open with $2 (file sha256 $(sha256sum "$1" | cut -c1-16), $(stat -c %s "$1") bytes). Re-paste both secrets."
+    return 1
+  fi
+}
+ok=0
+check_ks "$KEYSTORE_FILE" KEYSTORE_PASSWORD KEYSTORE_BASE64 || ok=1
+check_ks "$NEW_KEYSTORE_FILE" NEW_KEYSTORE_PASSWORD NEW_KEYSTORE_BASE64 || ok=1
+[ "$ok" = 0 ] || exit 1
+
 BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
 APKSIGNER="$BT/apksigner"
 echo "Using $APKSIGNER"

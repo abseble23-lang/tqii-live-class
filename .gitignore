@@ -4,3 +4,8 @@ local.properties
 *.iml
 .idea/
 .DS_Store
+
+# Signing keys stay out of the repo (CI reads them from GitHub secrets)
+*.p12
+*.jks
+*.keystore

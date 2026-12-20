@@ -3,9 +3,9 @@ name: Build Qaida APK
 on:
   push:
     branches: [main]
-    paths: ["qaida/**", "web-qaida/**", ".github/workflows/qaida.yml"]
+    paths: ["qaida/**", "web-qaida/**", ".github/workflows/qaida.yml", ".github/scripts/rotate-sign.sh"]
   pull_request:
-    paths: ["qaida/**", ".github/workflows/qaida.yml"]
+    paths: ["qaida/**", ".github/workflows/qaida.yml", ".github/scripts/rotate-sign.sh"]
   workflow_dispatch:
 
 permissions:
@@ -27,11 +27,21 @@ jobs:
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          NEW_KEYSTORE_BASE64: ${{ secrets.NEW_KEYSTORE_BASE64 }}
+          NEW_KEYSTORE_PASSWORD: ${{ secrets.NEW_KEYSTORE_PASSWORD }}
         run: |
           # The release key lives only in GitHub secrets (KEYSTORE_BASE64 + KEYSTORE_PASSWORD), never in the repo.
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
             echo "KEYSTORE_FILE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+            # New key (2027) for key rotation; see .github/scripts/rotate-sign.sh
+            if [ -n "$NEW_KEYSTORE_BASE64" ] && [ -n "$NEW_KEYSTORE_PASSWORD" ]; then
+              echo "$NEW_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release-new.p12"
+              echo "NEW_KEYSTORE_FILE=$RUNNER_TEMP/release-new.p12" >> "$GITHUB_ENV"
+            elif [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+              echo "::error::Add the NEW_KEYSTORE_BASE64 and NEW_KEYSTORE_PASSWORD secrets before releasing. Once a rotated build is out, every release must carry the new key."
+              exit 1
+            fi
           elif [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
             echo "::error::Add the KEYSTORE_BASE64 and KEYSTORE_PASSWORD secrets (Settings > Secrets and variables > Actions) before releasing."
             exit 1
@@ -48,6 +58,12 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: gradle assembleRelease --stacktrace
       - run: cp qaida/app/build/outputs/apk/release/app-release.apk TQII-Qaida.apk
+      - name: Rotate to new signing key
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          NEW_KEYSTORE_PASSWORD: ${{ secrets.NEW_KEYSTORE_PASSWORD }}
+        run: .github/scripts/rotate-sign.sh TQII-Qaida.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: TQII-Qaida-apk

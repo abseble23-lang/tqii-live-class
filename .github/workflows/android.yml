@@ -28,16 +28,18 @@ jobs:
 
       - name: Signing key
         env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
-          # The key file in the repo is encrypted; its password lives only in the KEYSTORE_PASSWORD secret.
-          if [ -n "$KEYSTORE_PASSWORD" ]; then
-            echo "KEYSTORE_FILE=$GITHUB_WORKSPACE/android/keystore/tqii-release-2026.p12" >> "$GITHUB_ENV"
+          # The release key lives only in GitHub secrets (KEYSTORE_BASE64 + KEYSTORE_PASSWORD), never in the repo.
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
           elif [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
-            echo "::error::Add the KEYSTORE_PASSWORD secret (Settings > Secrets and variables > Actions) before releasing."
+            echo "::error::Add the KEYSTORE_BASE64 and KEYSTORE_PASSWORD secrets (Settings > Secrets and variables > Actions) before releasing."
             exit 1
           else
-            echo "No KEYSTORE_PASSWORD secret: test build only (debug-signed, not released)."
+            echo "No signing secrets: test build only (debug-signed, not released)."
           fi
 
       - name: Build release APKs (Live + Admin)

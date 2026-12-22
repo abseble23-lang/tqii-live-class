@@ -1,0 +1,9 @@
+{
+  "about": "Recordings saved as part 1 of a page in which the reader read the whole page (confirmed by the reader). Cut them into all lines of the page. Valid only while the saved cacheControl is the one given here; a newer recording replaces the note.",
+  "takes": {
+    "bn/7315.webm": { "page": 8, "lines": [0, 9], "cacheControl": 1000002 },
+    "bn/7360.webm": { "page": 9, "lines": [0, 11], "cacheControl": 1000001 },
+    "bn/7405.webm": { "page": 10, "lines": [0, 10], "cacheControl": 1000004 },
+    "bn/7450.webm": { "page": 11, "lines": [0, 14], "cacheControl": 1000003 }
+  }
+}

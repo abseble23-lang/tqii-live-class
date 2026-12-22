@@ -16,6 +16,6 @@ Regenerate after changing lesson text:
 
 ## Recording page (`admin/qaida-record/`)
 The reader sees the app's own page, reads line after line, and the page cuts one clip per line at each pause. Clips are saved as
-`bn/<number>-2.wav` in the `qaida-voice` bucket: 0-4999 = place in `sentences.json`, 5000+ = place in `web-qaida/audio/arabic.json`
+`bn/<number>.wav` in the `qaida-voice` bucket: 0-4999 = place in `sentences.json`, 5000+ = place in `web-qaida/audio/arabic.json`
 (cells with only Arabic; run `arabic.js` after the book text changes). `use_recordings.json` says per language whether the
 recordings play in the app. While it is `false` they stay saved online and the AI voice plays.

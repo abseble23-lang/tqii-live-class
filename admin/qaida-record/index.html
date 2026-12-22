@@ -239,7 +239,7 @@ async function wav(blob){ const R=24000, full=(await new OfflineAudioContext(1,1
   for(let i=0;i<d.length;i++) v.setInt16(44+i*2,Math.max(-1,Math.min(1,d[i]))*32767,true); return new Blob([v],{type:"audio/wav"}); }
 
 /* ---------- saving: first on the phone, then online; nothing is lost without internet ---------- */
-const weak=new Map();   // recordings of 22 December 2026 (NNNN.wav) with a trembling sound: shown as still to be read, replaced when read again
+const weak=new Map();   // recordings of 22 December 2026 with a trembling sound (saved with cacheControl 3600; this version saves with 60): shown as still to be read, replaced when read again. The storage rules only accept the name NNNN.wav.
 const Q=new Map(); let busy=false, DB=null;
 const idb=(m,f)=>new Promise((ok,no)=>{ if(!DB) return ok([]); const r=f(DB.transaction("clips",m).objectStore("clips")); r.onsuccess=()=>ok(r.result); r.onerror=()=>no(r.error); });
 async function openDb(){ await new Promise(ok=>{ try{ const r=indexedDB.open("tqii-qaida-record",1); r.onupgradeneeded=()=>r.result.createObjectStore("clips",{keyPath:"f"}); r.onsuccess=()=>{ DB=r.result; ok(); }; r.onerror=ok; }catch{ ok(); } });
@@ -247,7 +247,7 @@ async function openDb(){ await new Promise(ok=>{ try{ const r=indexedDB.open("tq
 async function keep(g,f,take){ const c={f,g,b:null}; Q.set(f,c); note(); try{ c.b=await wav(await take); }catch{ if(Q.get(f)===c) Q.delete(f); note(); show(); toast("একটা লাইনের আওয়াজ আসেনি, লাইনটা আবার পড়ুন।"); return; } await idb("readwrite",s=>s.put({f,g,b:c.b})).catch(()=>{}); push(); }
 function note(bad){ const u=$("#up"); u.className=bad?"bad":""; u.textContent=Q.size?(bad?`ইন্টারনেট নেই, ${bnN(Q.size)}টি ফোনে জমা`:`জমা হচ্ছে… ${bnN(Q.size)}`):"সব জমা হয়েছে ✓"; }
 async function push(){ if(busy) return; busy=true;
-  for(let c;(c=[...Q.values()].find(x=>x.b));){ const id=c.f.slice(2,6), old=done[c.g].get(c.f)||weak.get(c.f), nm=id+"-2.wav"; note(); let error; try{ ({error}=await sb.storage.from(BK).upload(`${c.g}/${nm}`,c.b,{upsert:true,contentType:"audio/wav"})); }catch(e){ error=e; }
+  for(let c;(c=[...Q.values()].find(x=>x.b));){ const id=c.f.slice(2,6), old=done[c.g].get(c.f)||weak.get(c.f), nm=id+".wav"; note(); let error; try{ ({error}=await sb.storage.from(BK).upload(`${c.g}/${nm}`,c.b,{upsert:true,contentType:"audio/wav",cacheControl:"60"})); }catch(e){ error=e; }
     if(error){ note(true); clearTimeout(push.h); push.h=setTimeout(push,8000); busy=false; return; }
     if(old&&old!==nm) await sb.storage.from(BK).remove([`${c.g}/${old}`]).catch(()=>{});
     weak.delete(c.f); done[c.g].set(c.f,nm); if(Q.get(c.f)===c){ Q.delete(c.f); await idb("readwrite",s=>s.delete(c.f)).catch(()=>{}); } }
@@ -264,11 +264,11 @@ function stopPlay(){ if(!playing) return; playing=null; au.pause(); show(); }
 
 /* ---------- start ---------- */
 async function loadDone(){ for(const l of ["bn"]){ done[l].clear(); for(let off=0;;off+=1000){ const {data,error}=await sb.storage.from(BK).list(l,{limit:1000,offset:off}); if(error) return false;
-    for(const f of data) if(f.id) (/^\d{4}\.wav$/.test(f.name)?weak:done[l]).set((+f.name.slice(0,4)<5000?"bn":"ar")+f.name.slice(0,4)+".ogg",f.name); if(data.length<1000) break; } } return true; }
+    for(const f of data) if(f.id) (/\.wav$/.test(f.name)&&f.metadata?.cacheControl==="max-age=3600"?weak:done[l]).set((+f.name.slice(0,4)<5000?"bn":"ar")+f.name.slice(0,4)+".ogg",f.name); if(data.length<1000) break; } } return true; }
 async function start(){ $("#login").hidden=true; toast("পৃষ্ঠাগুলো আনা হচ্ছে…");
   const ok=await sb.rpc("can_record_qaida").then(r=>r.data!==false,()=>true);
   if(!ok||!(await loadDone())){ $("#le").textContent="এই অ্যাকাউন্টে রেকর্ড করার অনুমতি নেই। শিক্ষক বা অ্যাডমিন অ্যাকাউন্ট লাগবে।"; await sb.auth.signOut(); $("#login").hidden=false; return; }
-  await openDb(); $("#app").hidden=false; if(!P.length) await loadBook(); open(+mem.get("qr_page","0")||0); $("#toast").classList.remove("on"); note(); if(Q.size) push(); if(!mem.get("qr_help","")) $("#help").hidden=false; }
+  await openDb(); $("#app").hidden=false; $("#app").inert=true; if(!P.length) await loadBook(); $("#app").inert=false; open(+mem.get("qr_page","0")||0); $("#toast").classList.remove("on"); note(); if(Q.size) push(); if(!mem.get("qr_help","")) $("#help").hidden=false; }
 const { data:{ session } } = await sb.auth.getSession();
 if(session) start(); else $("#login").hidden=false;
 </script>

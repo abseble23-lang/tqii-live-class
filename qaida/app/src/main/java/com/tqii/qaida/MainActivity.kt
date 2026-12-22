@@ -7,17 +7,21 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import android.view.View
+import android.view.WindowInsets
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -40,7 +44,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.parseColor("#0F1F5C")
         web = WebView(this)
-        setContentView(web)
+        setContentView(fitScreen(web))
         web.setBackgroundColor(Color.parseColor("#0F1F5C"))
         with(web.settings) {
             javaScriptEnabled = true
@@ -70,6 +74,22 @@ class MainActivity : Activity() {
         initTts()
         if (savedInstanceState != null) web.restoreState(savedInstanceState)
         else web.loadUrl("https://$HOST/index.html")
+    }
+
+    /** Android 15+ draws apps behind the status and navigation bars. Keep the book between them, on the brand blue. */
+    private fun fitScreen(view: View): View {
+        val root = FrameLayout(this)
+        root.setBackgroundColor(Color.parseColor("#0F1F5C"))
+        root.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        // older versions already place the app between the bars
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            root.setOnApplyWindowInsetsListener { v, insets ->
+                val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+                v.setPadding(b.left, b.top, b.right, b.bottom)
+                WindowInsets.CONSUMED
+            }
+        }
+        return root
     }
 
     // ---------- serving the book from assets ----------

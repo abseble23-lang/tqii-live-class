@@ -3,105 +3,115 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f1f5c">
 <title>TQII কায়দা — কণ্ঠ রেকর্ড</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../qaida/fonts.css">
 <style>
-  :root{--bg:#0b0b0a;--card:#15140f;--line:#2b2819;--ink:#f6f1e3;--muted:#a59f8a;--gold:#d4af37;--gold2:#b8952a;--red:#e5484d;--ok:#3fb950}
-  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font-family:"Hind Siliguri",system-ui,sans-serif;font-size:16px}
-  button,input{font:inherit} .hidden{display:none!important}
-  .wrap{max-width:720px;margin:0 auto;padding:16px 16px 120px}
-  header{display:flex;align-items:center;gap:10px;padding:10px 0 14px;border-bottom:1px solid var(--line);margin-bottom:14px}
-  header h1{font-size:18px;margin:0;flex:1} header h1 small{display:block;color:var(--muted);font-weight:400;font-size:13px}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
-  label{display:block;color:var(--muted);font-size:13px;margin:12px 0 6px}
-  input{width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:#0f0e0a;color:var(--ink)}
-  .btn{border:0;border-radius:12px;padding:12px 16px;font-weight:700;cursor:pointer;background:var(--gold);color:#1a1405}
-  .btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)} .btn.sm{padding:8px 12px;font-size:14px}
-  .btn:disabled{opacity:.45;cursor:default} .err{color:var(--red);min-height:22px;margin-top:10px}
-  .tabs{display:flex;gap:8px;margin-bottom:12px} .tab{flex:1;text-align:center}
-  .tab.on{background:var(--gold);color:#1a1405;border-color:var(--gold)}
-  .prog{height:8px;border-radius:8px;background:#26231a;overflow:hidden;margin:6px 0 4px} .prog i{display:block;height:100%;background:var(--gold);width:0}
-  .meta{display:flex;justify-content:space-between;color:var(--muted);font-size:14px}
-  .ctx{color:var(--muted);font-size:14px;min-height:20px;margin:6px 0}
-  .sent{font-size:26px;line-height:1.6;font-weight:600;margin:10px 0 6px;min-height:84px}
-  .sent.en{font-family:system-ui,sans-serif;font-weight:500}
-  .badge{display:inline-block;font-size:12px;padding:2px 8px;border-radius:20px;border:1px solid var(--line);color:var(--muted)}
-  .badge.done{color:var(--ok);border-color:#244d2c}
-  .rec{width:96px;height:96px;border-radius:50%;border:0;background:var(--red);color:#fff;font-size:15px;font-weight:700;cursor:pointer;box-shadow:0 0 0 6px #3a1517}
-  .rec.on{animation:pulse 1s infinite;background:#ff2d33} @keyframes pulse{50%{box-shadow:0 0 0 14px #3a1517}}
-  .center{display:flex;flex-direction:column;align-items:center;gap:10px;margin:18px 0 6px}
-  .row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
-  .timer{color:var(--muted);font-variant-numeric:tabular-nums}
-  .meter{width:220px;height:6px;background:#26231a;border-radius:6px;overflow:hidden} .meter i{display:block;height:100%;width:0;background:var(--ok)}
-  .tips{color:var(--muted);font-size:14px;line-height:1.7} .tips b{color:var(--ink)}
-  .nav{position:fixed;left:0;right:0;bottom:0;background:#0b0b0aee;border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
-  .nav .in{max-width:720px;margin:0 auto;display:flex;gap:8px;align-items:center}
-  .nav input{width:90px;text-align:center;padding:10px}
-  .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#222;border:1px solid var(--line);padding:10px 16px;border-radius:12px;opacity:0;transition:.2s;pointer-events:none}
-  .toast.on{opacity:1}
+/* The book page stays on top; the reader reads down the page while the recorder below cuts one clip per line. */
+:root{--navy:#0f1f5c;--navy2:#1d3f9e;--gold:#e6c35a;--ink:#0f1f5c;--muted:#4a5680;--line:#cdd9f5;--red:#d92d3a;--ok:#1f8a4c;--bg:#eef3ff}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 BookBn,"Hind Siliguri","Noto Sans Bengali",system-ui,sans-serif;-webkit-text-size-adjust:100%}
+button,input{font:inherit;color:inherit}button{cursor:pointer}button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+/* login */
+#login{max-width:420px;margin:0 auto;padding:calc(48px + env(safe-area-inset-top)) 20px 32px}
+#login img{display:block;width:92px;height:92px;margin:0 auto 14px}
+#login h1{font-size:22px;text-align:center;margin:0 0 6px}#login p{margin:0 0 18px;text-align:center;color:var(--muted)}
+#login label{display:block;font-weight:600;margin:14px 0 6px}
+#login input{width:100%;height:50px;padding:0 14px;border:1px solid #9db0e0;border-radius:12px;background:#fff}
+.main{width:100%;height:52px;margin-top:20px;border:0;border-radius:14px;background:var(--navy);color:#fff;font-weight:700}
+.err{color:var(--red);min-height:24px;margin-top:10px;text-align:center}
+/* app */
+#app{height:100dvh;display:flex;flex-direction:column}
+header{background:var(--navy);color:#fff;border-bottom:2px solid var(--gold);padding:calc(6px + env(safe-area-inset-top)) 10px 6px;display:flex;align-items:center;gap:6px}
+header .t{flex:1;min-width:0;text-align:center;border:0;background:none;color:inherit;padding:2px 4px;border-radius:10px}
+header .t b{display:block;font-size:16px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header .t small{display:block;font-size:13px;color:#dbe6ff}
+#pick:disabled{opacity:1}
+.sq{flex:none;width:44px;height:44px;border-radius:12px;border:1px solid #ffffff40;background:#ffffff14;color:#fff;font-size:24px;line-height:1;display:grid;place-items:center}
+.bar{height:5px;background:#cfdaf6}.bar i{display:block;height:100%;width:0;background:var(--ok);transition:width .3s}
+#page{flex:1;min-height:0;width:100%;border:0;background:#fff}
+.dock{background:#fff;border-top:2px solid var(--gold);box-shadow:0 -6px 24px #0f1f5c1f;padding:10px 14px calc(12px + env(safe-area-inset-bottom))}
+.dock .in{max-width:680px;margin:0 auto}
+.info{display:flex;justify-content:space-between;gap:10px;font-size:13.5px;color:var(--muted)}
+#line{font-size:20px;line-height:1.55;font-weight:600;margin:4px 0 8px;max-height:6.2em;overflow:auto;overflow-wrap:anywhere}
+#line .ar{font-family:QArabic,"Amiri Quran","Noto Naskh Arabic",serif;font-weight:400}
+#line.arab{font-size:34px;line-height:1.7;text-align:center}
+#tip{font-size:13.5px;color:#7a5a00;margin:-4px 0 8px}
+.lvl{height:6px;border-radius:6px;background:#e3eaf9;overflow:hidden;margin-bottom:10px}.lvl i{display:block;height:100%;width:0;background:var(--ok)}
+.row{display:grid;grid-template-columns:1fr 84px 1fr;gap:10px;align-items:center}
+.b{min-height:48px;border-radius:14px;border:1px solid #9db0e0;background:#fff;font-weight:600;padding:6px 8px;line-height:1.25}
+.b.gold{background:var(--gold);border-color:#c9a03a}
+#rec{width:84px;height:84px;border-radius:50%;border:5px solid #fff;box-shadow:0 0 0 3px var(--red);background:var(--red);color:#fff;font-weight:700;font-size:15px;line-height:1.2}
+#rec.on{background:var(--navy);box-shadow:0 0 0 3px var(--navy),0 0 0 9px #0f1f5c26}
+.set{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;font-size:14px;color:var(--muted)}
+.set label{display:flex;gap:8px;align-items:center;min-height:32px}.set input{width:20px;height:20px;accent-color:var(--navy)}
+#up.bad{color:var(--red);font-weight:600}
+/* sheets */
+.sheet{position:fixed;inset:0;background:#0a133099;display:grid;align-items:end;z-index:5}
+.sheet>div{background:#fff;border-radius:20px 20px 0 0;border-top:3px solid var(--gold);max-height:82dvh;overflow:auto;padding:18px 16px calc(18px + env(safe-area-inset-bottom));width:100%;max-width:680px;margin:0 auto}
+.sheet h2{margin:0 0 10px;font-size:19px}
+.pl{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.pl button{width:100%;min-height:50px;display:flex;align-items:center;gap:10px;text-align:left;border:1px solid var(--line);border-radius:12px;background:#fff;padding:8px 12px}
+.pl b{flex:1;font-weight:600}.pl span{color:var(--muted);font-size:14px;white-space:nowrap}.pl .full span{color:var(--ok);font-weight:700}.pl .cur{border-color:var(--navy);background:#eef3ff}
+.seg{display:flex;gap:8px;margin-bottom:12px}.seg .b{flex:1}
+.help{margin:0 0 14px;padding-left:20px}.help li{margin:6px 0}
+#toast{position:fixed;left:50%;top:84px;transform:translateX(-50%);width:max-content;max-width:88vw;background:var(--navy);color:#fff;border:1px solid var(--gold);border-radius:12px;padding:10px 16px;z-index:9;opacity:0;transition:opacity .2s;pointer-events:none}#toast.on{opacity:1}
+@media(max-height:700px){#line{font-size:18px;max-height:4.8em}#rec{width:72px;height:72px}.row{grid-template-columns:1fr 72px 1fr}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header><h1>TQII কায়দা — শিক্ষকের কণ্ঠ রেকর্ড<small>প্রতিটি বাক্য একবার পড়ে রেকর্ড করুন; অ্যাপে AI কণ্ঠের জায়গায় এটি বাজবে</small></h1>
-    <button id="out" class="btn ghost sm hidden">লগআউট</button></header>
+<section id="login" hidden>
+  <img src="../qaida/icons/logo.png" alt="TQII">
+  <h1>কায়দার কণ্ঠ রেকর্ড</h1><p>TQII অ্যাপের মোবাইল নম্বর ও পাসওয়ার্ড দিন। অ্যাডমিন হলে ইমেইল দিন।</p>
+  <form id="lf"><label for="lu">মোবাইল নম্বর বা ইমেইল</label><input id="lu" autocomplete="username" required>
+    <label for="lp">পাসওয়ার্ড</label><input id="lp" type="password" autocomplete="current-password" required>
+    <button class="main">প্রবেশ করুন</button><div class="err" id="le" role="alert"></div></form>
+</section>
 
-  <section id="login" class="card hidden">
-    <p class="tips">TQII Live Class অ্যাপে যে মোবাইল নম্বর ও পাসওয়ার্ড দিয়ে ঢোকেন, সেটিই দিন। (অ্যাডমিন হলে ইমেইল)</p>
-    <form id="lf"><label>মোবাইল নম্বর / ইমেইল</label><input id="lu" autocomplete="username" required>
-      <label>পাসওয়ার্ড</label><input id="lp" type="password" autocomplete="current-password" required>
-      <button class="btn" style="width:100%;margin-top:16px">প্রবেশ করুন</button><div class="err" id="le"></div></form>
-  </section>
-
-  <section id="main" class="hidden">
-    <div class="tabs"><button class="btn ghost tab on" data-l="bn">বাংলা</button><button class="btn ghost tab" data-l="en">English</button></div>
-    <div class="prog"><i id="pb"></i></div>
-    <div class="meta"><span id="pt"></span><span id="pos"></span></div>
-    <div class="card" style="margin-top:12px">
-      <div class="ctx" id="prev"></div>
-      <div class="sent" id="sent"></div>
-      <div class="ctx" id="next"></div>
-      <span class="badge" id="st"></span>
-      <div class="center">
-        <button class="rec" id="rec">● রেকর্ড</button>
-        <div class="meter"><i id="lvl"></i></div>
-        <div class="timer" id="tm">চাপুন, পড়ুন, আবার চাপুন</div>
-        <audio id="pv" controls class="hidden" style="width:100%"></audio>
-        <div class="row">
-          <button class="btn" id="save" disabled>✓ সংরক্ষণ ও পরের বাক্য</button>
-          <button class="btn ghost" id="again" disabled>↺ আবার</button>
-        </div>
-        <div class="row">
-          <button class="btn ghost sm" id="mine">▶ আমার রেকর্ড</button>
-          <button class="btn ghost sm" id="ai">▶ AI কণ্ঠ</button>
-        </div>
-      </div>
-    </div>
-    <p class="tips"><b>ভালো রেকর্ডের নিয়ম:</b> নিরিবিলি ঘরে, ফ্যান বন্ধ রেখে, ফোন মুখ থেকে এক বিঘত দূরে রাখুন।
-      স্পষ্ট ও স্বাভাবিক গতিতে, ক্লাসে যেমন বোঝান তেমন করে পড়ুন। শুরু আর শেষের নীরবতা অ্যাপ নিজে কেটে নেবে।
-      ইংরেজি অংশ এমন কেউ রেকর্ড করবেন যার ইংরেজি উচ্চারণ ভালো; বাকিগুলো AI কণ্ঠেই থাকবে।</p>
-  </section>
+<div id="app" hidden>
+  <header><button class="sq" id="pp" aria-label="আগের পৃষ্ঠা">‹</button>
+    <button class="t" id="pick"><b id="pt"></b><small id="ps"></small></button>
+    <button class="sq" id="pn" aria-label="পরের পৃষ্ঠা">›</button></header>
+  <div class="bar"><i id="pb"></i></div>
+  <iframe id="page" title="কায়দার পৃষ্ঠা"></iframe>
+  <div class="dock"><div class="in">
+    <div class="info"><span id="st"></span><span id="ln"></span></div>
+    <div id="line"></div><div id="tip" hidden>এই লাইনে আরবি অংশটুকু পড়বেন না। একই লাইন অন্য পৃষ্ঠায় অন্য আরবির সাথেও বাজবে।</div>
+    <div class="lvl"><i id="lv"></i></div>
+    <div class="row"><button class="b" id="left"></button><button id="rec">রেকর্ড</button><button class="b gold" id="right"></button></div>
+    <div class="set"><label><input type="checkbox" id="auto"> থামলে নিজে থেকে পরের লাইন</label><span id="up" role="status"></span></div>
+  </div></div>
 </div>
-<div class="nav hidden" id="nav"><div class="in">
-  <button class="btn ghost sm" id="back">◀ আগের</button>
-  <input id="jump" inputmode="numeric" placeholder="নম্বর">
-  <button class="btn ghost sm" id="todo">পরের বাকি</button>
-  <button class="btn ghost sm" id="fwd" style="margin-left:auto">পরের ▶</button>
+
+<div class="sheet" id="list" hidden><div>
+  <h2>পৃষ্ঠা বেছে নিন</h2>
+  <ul class="pl" id="pl"></ul>
+  <div class="seg" style="margin-top:14px"><button class="b" id="hb">নিয়ম দেখুন</button><button class="b" id="out">লগআউট</button><button class="b gold" id="lc">বন্ধ করুন</button></div>
 </div></div>
-<div class="toast" id="toast"></div>
+<div class="sheet" id="help" hidden><div>
+  <h2>যেভাবে রেকর্ড করবেন</h2>
+  <ol class="help"><li>নিরিবিলি ঘরে বসুন, ফ্যান বন্ধ রাখুন, ফোন মুখ থেকে এক বিঘত দূরে রাখুন।</li>
+    <li><b>রেকর্ড</b> চাপুন। উপরের পৃষ্ঠায় যে লাইনটা হলুদ হবে, সেটা পড়ুন।</li>
+    <li>যে ঘরে শুধু আরবি আছে, সেখানে আরবি উচ্চারণটুকু পড়ুন। বাংলা লাইনের ভেতরে আরবি শব্দ থাকলে সেটাও পড়ুন। ইংরেজি পড়তে হবে না।</li>
+    <li>লাইন শেষে এক-দুই সেকেন্ড থামুন। দাগ নিজেই পরের লাইনে যাবে। চাইলে <b>পরের লাইন</b> চাপতে পারেন।</li>
+    <li>ভুল হলে <b>আবার পড়ি</b> চাপুন, শুধু ওই লাইনটা আবার পড়ুন।</li>
+    <li>যেকোনো সময় থামতে পারেন। যতটুকু পড়েছেন জমা থাকবে, পরে সেখান থেকেই শুরু হবে।</li></ol>
+  <button class="main" id="hc" style="margin-top:0">বুঝেছি</button>
+</div></div>
+<div id="toast" role="status"></div>
 
 <script type="module">
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const sb = createClient("https://zbyzvzutudyxhecuytzo.supabase.co", "sb_publishable_QzqTmCc_h8aUoXh_Eb2RdA_AnqQ--0i");
-const TD = "teachers.talimulquraninstitute.vercel.app", SD = "students.talimulquraninstitute.vercel.app";
-const $ = s => document.querySelector(s);
-let S = null, lang = localStorage.getItem("qr_lang") || "bn", pos = {bn:0,en:0}, done = {bn:new Map(),en:new Map()};
-try { pos = JSON.parse(localStorage.getItem("qr_pos")) || pos; } catch {}
-const toast = m => { const t=$("#toast"); t.textContent=m; t.classList.add("on"); clearTimeout(toast.h); toast.h=setTimeout(()=>t.classList.remove("on"),2200); };
-const pad = i => String(i).padStart(4,"0");
-const bnNum = n => String(n).replace(/\d/g, d => "০১২৩৪৫৬৭৮৯"[d]);
+const TD = "teachers.talimulquraninstitute.vercel.app", SD = "students.talimulquraninstitute.vercel.app", BK = "qaida-voice";
+const $ = s => document.querySelector(s), bnN = n => String(n).replace(/\d/g, d => "০১২৩৪৫৬৭৮৯"[d]);
+const mem = { get:(k,d)=>{ try{ return localStorage.getItem(k) ?? d; }catch{ return d; } }, set:(k,v)=>{ try{ localStorage.setItem(k,v); }catch{} } };
+const toast = m => { const t=$("#toast"); t.textContent=m; t.classList.add("on"); clearTimeout(toast.h); toast.h=setTimeout(()=>t.classList.remove("on"),2600); };
 
+/* ---------- login ---------- */
 function normPhone(v){ v=v.replace(/[\s().-]/g,"").replace(/[০-৯]/g,c=>"০১২৩৪৫৬৭৮৯".indexOf(c));
   if(/^01\d{9}$/.test(v)) v="+88"+v; else if(/^8801\d{9}$/.test(v)) v="+"+v; else if(/^00\d+$/.test(v)) v="+"+v.slice(2); else if(/^\d{10,15}$/.test(v)) v="+"+v;
   return /^\+\d{8,15}$/.test(v)?v:""; }
@@ -111,71 +121,147 @@ $("#lf").onsubmit = async e => { e.preventDefault(); $("#le").textContent="";
   if(id.includes("@")) ok = await tryLogin(id.toLowerCase());
   else { const p=normPhone(id); if(p){ const d=p.slice(1); ok = await tryLogin(`t${d}@${TD}`) || await tryLogin(`s${d}@${SD}`); } }
   if(!ok){ $("#le").textContent="নম্বর বা পাসওয়ার্ড ভুল।"; return; } start(); };
-$("#out").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+$("#out").onclick = async () => { if(Q.size && !confirm("কিছু লাইন এখনো জমা হয়নি। তবু লগআউট করবেন?")) return; await sb.auth.signOut(); location.reload(); };
 
-async function loadDone(){ for(const l of ["bn","en"]){ done[l].clear(); let off=0;
-  while(true){ const {data,error}=await sb.storage.from("qaida-voice").list(l,{limit:1000,offset:off});
-    if(error){ toast("রেকর্ড তালিকা পাওয়া যায়নি: "+error.message); return false; }
-    for(const f of data) if(f.id) done[l].set(f.name.slice(0,4), f.name); if(data.length<1000) break; off+=1000; } } return true; }
+/* ---------- the book: every page of the app, and the lines on it ---------- */
+const AR=/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDF9\uFDFB-\uFDFF\uFE70-\uFEFF\u200d]+/g;
+const vkey=s=>s.replace(/^[\s,.;:।?!—–-]+|[\s,.;:।?!—–-]+$/g,"").replace(/\s+/g," "), split=t=>t.split(/(?<=[।.?!])\s+/);
+const fr=$("#page"); let W=null, MAN=null, P=[], ARAB=null, done={bn:new Map()}, mixed=new Set();
+const lang="bn"; let pg=0, cur=0;
+const lines=()=>P[pg][lang];
 
-async function start(){
-  S = await (await fetch("sentences.json")).json();
-  if(!(await loadDone())){ $("#le").textContent="এই অ্যাকাউন্টে রেকর্ড করার অনুমতি নেই (শুধু শিক্ষক/অ্যাডমিন)।"; await sb.auth.signOut(); $("#login").classList.remove("hidden"); return; }
-  $("#login").classList.add("hidden"); $("#main").classList.remove("hidden"); $("#nav").classList.remove("hidden"); $("#out").classList.remove("hidden");
-  setLang(lang);
+// the same text as the app speaks, but for reading: a space between boxes, and no English words inside a Bangla line
+function pretty(el,g){ const c=el.cloneNode(true), tw=W.document.createTreeWalker(c,4), ns=[]; while(tw.nextNode()) ns.push(tw.currentNode);
+  for(const n of ns){ const t=n.data; if(g==="bn"&&/[A-Za-z]/.test(t)&&!/[\u0980-\u09FF]/.test(t)&&!/^\W*TQII\W*$/.test(t)) n.data=" "; else n.data=t+(n.parentNode===c||n.parentNode.matches("b,strong,em,span:not([class])")?"":" "); }
+  return g==="bn"&&el.closest(".enq")?"":W.textOf(c,g); }
+const bare=(s,g)=>g==="bn"?s.replace(/[^\u0980-\u09FF]/g,""):W.clean(s,g).replace(/[^A-Za-z0-9]/g,"");
+function scan(g){ // lines of the page now shown in the frame, top to bottom
+  const by=new Map();
+  for(const el of W.document.querySelectorAll("#app .paper [data-say], #app .bnq, #app .enq, #app .tip")){
+    const raw=W.textOf(el,g), cl=split(W.clean(raw,g)).filter(s=>vkey(s).replace(/[\s,.;:]/g,""));
+    const rs=split(pretty(el,g).trim()).filter(s=>bare(s,g)), used=new Set();
+    cl.forEach((s,i)=>{ const f=MAN[g][vkey(s)]; if(!f || (g==="bn"&&!/[\u0980-\u09FF]/.test(s))) return;   // English paragraphs belong to the English list
+      const want=bare(s,g); let t=s; find: for(let k=0;k<rs.length;k++) for(let n=1;n<4;n++){ const x=rs.slice(k,k+n).join(" "); if(!used.has(k)&&bare(x,g)===want){ used.add(k); t=x; break find; } }
+      if(g==="bn") t=t.replace(/\s*·\s*[A-Za-z][^\u0980-\u09FF]*$/,"").replace(/(?:·\s*)?(?:\d\s)?[A-Za-z][A-Za-z'’ -]*/g,m=>/TQII/.test(m)?m:" "); const o=by.get(f); t=t.replace(/([।?!])(?=\S)/g,"$1 ").replace(/\s+/g," ").replace(/\s+([,।?!;)])/g,"$1").trim();
+      if(!o || raw.length<o.n) by.set(f,{f,t,el,n:raw.length,i}); }); }
+  W.arCells(W.document.querySelector("#app .paper")).forEach(([el,k])=>{ const n=ARAB.get(k); if(n===undefined) return; const f="ar"+(5000+n)+".ogg"; if(!by.has(f)) by.set(f,{f,t:k,el,n:0,i:0}); });
+  return [...by.values()].sort((a,b)=>a.el===b.el?a.i-b.i:(a.el.compareDocumentPosition(b.el)&4?-1:1)); }
+
+async function loadBook(){
+  MAN = await (await fetch("../qaida/audio/manifest.json",{cache:"no-cache"})).json();
+  ARAB = new Map((await (await fetch("../qaida/audio/arabic.json",{cache:"no-cache"})).json()).map((k,i)=>[k,i]));
+  await new Promise((ok,no)=>{ fr.onload=ok; fr.onerror=no; fr.src="../qaida/index.html"; });
+  W=fr.contentWindow; const d=W.document;
+  const css=d.createElement("style"); css.textContent=`header,.nav,.lessonbar,.notice,.sayrow,.sheet{display:none!important} body{padding-bottom:40vh!important}
+   .qr-ok{box-shadow:inset 4px 0 0 #1f8a4c!important} .qr-now{outline:3px solid #e0a100!important;outline-offset:2px;border-radius:8px} .qr-now:not(.cart){background:#ffefb0!important}`;
+  d.head.append(css); W.document.documentElement.dataset.theme="light";
+  const ids=[...d.querySelectorAll(".lc[data-open]")].map(b=>({id:b.dataset.open,t:b.querySelector("b").textContent}));
+  const seen={}, by={};                                    // same spoken line with different Arabic on two pages
+  for(const p of ids){ W.lesson(p.id); const o={...p}; o.bn=scan("bn").map(({f,t})=>{ const a=(t.match(AR)||[]).join(" "); if(by[f]!==undefined && by[f]!==a) mixed.add(f); by[f]??=a; return {f,t}; })
+      .filter(x=>!seen[x.f]&&(seen[x.f]=1)); P.push(o); }
+  W.addEventListener("click",e=>{ e.preventDefault(); e.stopImmediatePropagation(); if(on) return;   // tap a line = choose it
+    let n=-1; for(let x=e.target;x&&n<0;x=x.parentElement) n=lines().findIndex(l=>l.el===x); if(n>=0){ stopPlay(); cur=n; show(); } },true);
 }
-function setLang(l){ lang=l; localStorage.setItem("qr_lang",l); document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("on",b.dataset.l===l)); show(); }
-document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{ if(!recording) setLang(b.dataset.l); });
-function show(){ const list=S[lang], i=Math.max(0,Math.min(list.length-1,pos[lang]|0)); pos[lang]=i; localStorage.setItem("qr_pos",JSON.stringify(pos));
-  const n=done[lang].size; $("#pb").style.width=(100*n/list.length)+"%"; $("#pt").textContent=`রেকর্ড হয়েছে ${bnNum(n)} / ${bnNum(list.length)}`;
-  $("#pos").textContent=`বাক্য ${bnNum(i+1)}`; $("#sent").textContent=list[i][1]; $("#sent").className="sent "+lang;
-  $("#prev").textContent=i>0?"… "+list[i-1][1]:""; $("#next").textContent=i<list.length-1?list[i+1][1]+" …":"";
-  const has=done[lang].has(pad(i)); $("#st").textContent=has?"✓ রেকর্ড করা আছে":"বাকি"; $("#st").className="badge"+(has?" done":"");
-  $("#mine").disabled=!has; resetTake(); }
-const go = d => { if(recording) return; pos[lang]+=d; show(); };
-$("#back").onclick=()=>go(-1); $("#fwd").onclick=()=>go(1);
-$("#jump").onchange=e=>{ const v=parseInt(String(e.target.value).replace(/[০-৯]/g,c=>"০১২৩৪৫৬৭৮৯".indexOf(c))); if(v>0){ pos[lang]=v-1; show(); } e.target.value=""; };
-$("#todo").onclick=()=>{ const list=S[lang]; for(let k=1;k<=list.length;k++){ const j=(pos[lang]+k)%list.length; if(!done[lang].has(pad(j))){ pos[lang]=j; show(); return; } } toast("সব বাক্য রেকর্ড হয়ে গেছে, আলহামদুলিল্লাহ!"); };
+function open(i,at){ stopPlay(); pg=Math.max(0,Math.min(P.length-1,i)); W.lesson(P[pg].id); W.scrollTo(0,0);
+  const el=new Map(scan("bn").map(x=>[x.f,x.el])); lines().forEach(l=>l.el=el.get(l.f));
+  mem.set("qr_page",pg); const n=lines().findIndex(l=>!has(l.f)); cur=at??(n<0?0:n); show(); }
+const has=f=>done[lang].has(f)||Q.has(f);
+const count=(i,g=lang)=>P[i][g].filter(l=>done[g].has(l.f)||Q.has(l.f)).length;
 
-/* recording */
-let stream=null, mr=null, chunks=[], blob=null, recording=false, t0=0, tick=null, ac=null, an=null;
-const MIME = ["audio/webm;codecs=opus","audio/webm","audio/mp4","audio/ogg;codecs=opus"].find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m))||"";
-const extOf = t => t.includes("mp4")?"m4a":t.includes("ogg")?"ogg":"webm";
-function resetTake(){ blob=null; $("#pv").classList.add("hidden"); $("#pv").removeAttribute("src"); $("#save").disabled=true; $("#again").disabled=true; $("#tm").textContent="চাপুন, পড়ুন, আবার চাপুন"; }
-async function mic(){ if(stream) return stream;
-  stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:true,autoGainControl:true,channelCount:1}});
-  ac=new (window.AudioContext||window.webkitAudioContext)(); an=ac.createAnalyser(); an.fftSize=512; ac.createMediaStreamSource(stream).connect(an);
-  const buf=new Uint8Array(an.fftSize); const loop=()=>{ an.getByteTimeDomainData(buf); let m=0; for(const v of buf) m=Math.max(m,Math.abs(v-128)); $("#lvl").style.width=Math.min(100,m/1.2)+"%"; requestAnimationFrame(loop); }; loop();
-  return stream; }
-$("#rec").onclick = async () => {
-  if(!recording){ try{ await mic(); }catch(e){ toast("মাইক্রোফোন চালু করা যায়নি — অনুমতি দিন।"); return; }
-    if(ac.state==="suspended") await ac.resume();
-    chunks=[]; mr=new MediaRecorder(stream, MIME?{mimeType:MIME,audioBitsPerSecond:96000}:undefined);
-    mr.ondataavailable=e=>e.data.size&&chunks.push(e.data);
-    mr.onstop=()=>{ blob=new Blob(chunks,{type:mr.mimeType||MIME||"audio/webm"}); const pv=$("#pv"); pv.src=URL.createObjectURL(blob); pv.classList.remove("hidden"); pv.play().catch(()=>{});
-      $("#save").disabled=false; $("#again").disabled=false; };
-    mr.start(); recording=true; t0=Date.now(); $("#rec").classList.add("on"); $("#rec").textContent="■ থামান";
-    tick=setInterval(()=>{ $("#tm").textContent="রেকর্ড হচ্ছে… "+bnNum(((Date.now()-t0)/1000).toFixed(1))+" সে."; if(Date.now()-t0>60000) $("#rec").click(); },100);
-  } else { mr.stop(); recording=false; clearInterval(tick); $("#rec").classList.remove("on"); $("#rec").textContent="● রেকর্ড"; $("#tm").textContent="শুনে দেখুন, ঠিক থাকলে সংরক্ষণ করুন"; }
-};
-$("#again").onclick=()=>{ resetTake(); $("#rec").click(); };
-$("#save").onclick = async () => { if(!blob) return; if(blob.size<2000){ toast("রেকর্ড খুব ছোট — আবার চেষ্টা করুন।"); return; }
-  $("#save").disabled=true; const i=pos[lang], ext=extOf(blob.type), name=`${lang}/${pad(i)}.${ext}`;
-  const old=done[lang].get(pad(i));
-  const {error}=await sb.storage.from("qaida-voice").upload(name, blob, {upsert:true, contentType:blob.type.split(";")[0]});
-  if(error){ toast("সংরক্ষণ হয়নি: "+error.message); $("#save").disabled=false; return; }
-  if(old && old!==name.split("/")[1]) await sb.storage.from("qaida-voice").remove([`${lang}/${old}`]);
-  done[lang].set(pad(i), name.split("/")[1]); toast("সংরক্ষিত ✓"); pos[lang]++; show(); };
-$("#mine").onclick = async () => { const f=done[lang].get(pad(pos[lang])); if(!f) return;
-  const {data,error}=await sb.storage.from("qaida-voice").createSignedUrl(`${lang}/${f}`,600); if(error){ toast(error.message); return; }
-  const a=$("#pv"); a.src=data.signedUrl; a.classList.remove("hidden"); a.play(); };
-let AIM=null; $("#ai").onclick = async () => { AIM = AIM || await (await fetch("../qaida/audio/manifest.json")).json();
-  const f=AIM[lang][S[lang][pos[lang]][0]]; if(!f){ toast("এই বাক্যের AI কণ্ঠ নেই"); return; } const a=new Audio("../qaida/audio/"+f); a.play(); };
-document.addEventListener("keydown", e => { if(e.target.tagName==="INPUT") return; if(e.code==="Space"){ e.preventDefault(); $("#rec").click(); }
-  else if(e.key==="Enter" && !$("#save").disabled) $("#save").click(); else if(e.key==="ArrowRight") go(1); else if(e.key==="ArrowLeft") go(-1); });
+/* ---------- screen ---------- */
+let on=false, one=false, playing=null;
+function show(){ const L=lines(), l=L[cur], n=count(pg), all=P.reduce((a,p)=>a+p[lang].length,0), dn=P.reduce((a,p,i)=>a+count(i),0);
+  $("#pt").textContent=P[pg].t; $("#ps").textContent=`পৃষ্ঠা ${bnN(pg+1)} / ${bnN(P.length)} · তালিকা দেখতে চাপুন`; $("#pb").style.width=100*dn/all+"%";
+  $("#pp").disabled=on||pg===0; $("#pn").disabled=on||pg===P.length-1; $("#pick").disabled=on;
+  for(const x of L) if(x.el){ x.el.classList.remove("qr-now"); x.el.classList.toggle("qr-ok",L.every(y=>y.el!==x.el||has(y.f))); }
+  const full=n===L.length&&!on;
+  $("#ln").textContent=L.length?`লাইন ${bnN(cur+1)} / ${bnN(L.length)}`:""; $("#rec").classList.toggle("on",on); $("#rec").textContent=on?"থামুন":"রেকর্ড"; $("#rec").disabled=!l;
+  $("#line").textContent=""; $("#tip").hidden=true;
+  if(!l){ $("#st").textContent="এই পৃষ্ঠায় পড়ার নতুন লাইন নেই"; $("#left").textContent="শুনুন"; $("#left").disabled=true; $("#right").textContent="পরের পৃষ্ঠা"; $("#right").disabled=pg===P.length-1; return; }
+  let k=0; for(const m of l.t.matchAll(AR)){ $("#line").append(l.t.slice(k,m.index)); const s=document.createElement("span"); s.className="ar"; s.lang="ar"; s.dir="rtl"; s.textContent=m[0]; $("#line").append(s); k=m.index+m[0].length; } $("#line").append(l.t.slice(k));
+  $("#line").classList.toggle("arab",!l.t.replace(AR,"").trim()); $("#line").scrollTop=0; $("#tip").hidden=!(mixed.has(l.f)&&l.t.match(AR));
+  $("#st").textContent=on?"এখন পড়ুন":playing?"বাজছে":full?"✓ এই পৃষ্ঠা শেষ, মাশাআল্লাহ":has(l.f)?"✓ রেকর্ড করা আছে":"এই লাইন বাকি";
+  $("#left").disabled=!on&&!n; $("#left").textContent=on?"আবার পড়ি":playing?"থামুন":has(l.f)&&!full?"এই লাইন শুনুন":"পৃষ্ঠা শুনুন";
+  $("#right").textContent=on?"পরের লাইন":"পরের পৃষ্ঠা"; $("#right").disabled=!on&&pg===P.length-1;
+  if(l.el){ l.el.classList.add("qr-now"); const r=l.el.getBoundingClientRect(), h=fr.clientHeight; if(r.top<12||r.bottom>h-12) W.scrollBy({top:r.top-Math.max(16,Math.min(h*.28,(h-r.height)/2)),behavior:"smooth"}); } }
+$("#left").onclick=()=>on?again():playing?stopPlay():listen(); $("#right").onclick=()=>on?cut(true):open(pg+1);
+$("#pp").onclick=()=>open(pg-1); $("#pn").onclick=()=>open(pg+1);
+$("#auto").checked=mem.get("qr_auto","1")==="1"; $("#auto").onchange=e=>mem.set("qr_auto",e.target.checked?"1":"0");
+function drawList(){ $("#pl").replaceChildren(...P.map((p,i)=>{ const li=document.createElement("li"), b=document.createElement("button"), n=count(i), t=p[lang].length, x=document.createElement("b"), s=document.createElement("span");
+    b.className=(n===t?"full ":"")+(i===pg?"cur":""); x.textContent=`${bnN(i+1)}. ${p.t}`; s.textContent=n===t?"✓ শেষ":`${bnN(n)} / ${bnN(t)}`; b.append(x,s); b.onclick=()=>{ $("#list").hidden=true; open(i); }; li.append(b); return li; })); }
+$("#pick").onclick=()=>{ stopPlay(); drawList(); $("#list").hidden=false; $("#pl .cur")?.scrollIntoView({block:"center"}); };
+$("#lc").onclick=()=>$("#list").hidden=true; $("#hb").onclick=()=>{ $("#list").hidden=true; $("#help").hidden=false; }; $("#hc").onclick=()=>{ $("#help").hidden=true; mem.set("qr_help","1"); };
 
+/* ---------- recording: one long take, cut at every line ---------- */
+let ac=null, stream=null, node=null, SR=48000, buf=[], spoken=0, quiet=0, floor=[], lock=null;
+const WK=`registerProcessor("tap",class extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(2048);this.n=0}process(i){const c=i[0][0];if(c){this.b.set(c,this.n);this.n+=c.length;if(this.n>=2048){this.port.postMessage(this.b.slice());this.n=0}}return true}})`;
+async function mic(){ if(node&&stream.getAudioTracks()[0].readyState==="live") return;
+  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:true,autoGainControl:true,channelCount:1}});
+  ac=ac||new (window.AudioContext||window.webkitAudioContext)(); SR=ac.sampleRate;
+  if(!mic.ok){ const u=URL.createObjectURL(new Blob([WK],{type:"text/javascript"})); await ac.audioWorklet.addModule(u); mic.ok=1; }
+  node=new AudioWorkletNode(ac,"tap"); node.port.onmessage=e=>take(e.data); ac.createMediaStreamSource(stream).connect(node); node.connect(ac.destination);
+  stream.getAudioTracks()[0].onended=()=>{ if(on) stop(); }; }
+const need=()=>{ const t=lines()[cur].t; return t.replace(AR,"").trim()?Math.max(.25,t.replace(AR,"").length/13*.5):Math.max(.15,t.split(" ").length*.14); };        // least speech, in seconds, before a pause can end the line
+function take(a){ if(!on) return; let s=0; for(const v of a) s+=v*v; const db=10*Math.log10(s/a.length+1e-10), dt=a.length/SR;
+  floor.push(db); if(floor.length>400) floor.shift(); const f=[...floor].sort((x,y)=>x-y)[Math.floor(floor.length*.05)], loud=db>Math.max(-55,Math.min(f+12,-32));
+  $("#lv").style.width=Math.max(0,Math.min(100,(db+60)*2))+"%"; buf.push({a,loud});
+  if(loud){ spoken+=dt; quiet=0; } else quiet+=dt;
+  if($("#auto").checked && quiet>=1.1 && spoken>=need()) cut(false);
+  else if(buf.length*dt>58){ toast("লাইনটা অনেক লম্বা হয়ে গেছে, আবার পড়ুন।"); fresh(); } }
+const fresh=()=>{ buf=[]; spoken=0; quiet=0; };
+function cut(hand){ if(spoken<.12){ if(hand) toast("কিছু শোনা যায়নি, লাইনটা পড়ুন।"); return false; }
+  const L=lines(), l=L[cur], k=Math.ceil(.35*SR/2048), i0=buf.findIndex(x=>x.loud), i1=buf.findLastIndex(x=>x.loud);
+  const part=buf.slice(Math.max(0,i0-k),i1+1+k).map(x=>x.a); last=cur; fresh(); keep(lang,l.f,part);
+  if(one) return stop(true),true;
+  const n=L.findIndex((x,j)=>j>cur&&!has(x.f)); if(n<0) return stop(true),true; cur=n; show(); return true; }
+let last=-1;
+function again(){ if(spoken<.3 && last>=0 && last!==cur){ cur=last; last=-1; } fresh(); show(); toast("লাইনটা আবার পড়ুন"); }
+async function rec(){ stopPlay(); try{ await mic(); }catch{ toast("মাইক্রোফোন চালু হয়নি। ব্রাউজারে অনুমতি দিন।"); return; } if(ac.state!=="running") await ac.resume();
+  one=has(lines()[cur].f); last=-1; floor=[]; fresh(); on=true; show(); try{ lock=await navigator.wakeLock?.request("screen"); }catch{} }
+function stop(ended){ if(!on) return; if(!ended && spoken>=need()*1.4 && quiet>.25){ one=true; cut(false); return; }
+  on=false; fresh(); lock?.release?.(); lock=null; $("#lv").style.width=0; stream?.getTracks().forEach(t=>t.stop()); node?.disconnect(); node=null;
+  const n=lines().findIndex(l=>!has(l.f)); if(ended&&!one&&n>=0) cur=n; show(); }
+$("#rec").onclick=()=>on?stop():rec();
+document.addEventListener("visibilitychange",()=>{ if(document.hidden&&on) stop(); });
+document.addEventListener("keydown",e=>{ if($("#app").hidden||!$("#list").hidden||!$("#help").hidden||e.target.matches("input,button")) return; if(e.code==="Space"){ e.preventDefault(); on?cut(true):rec(); } });
+
+async function wav(parts){ const n=parts.reduce((a,p)=>a+p.length,0), R=24000, oc=new OfflineAudioContext(1,Math.ceil(n*R/SR),R), b=oc.createBuffer(1,n,SR); let o=0; for(const p of parts){ b.copyToChannel(p,0,o); o+=p.length; }
+  const s=oc.createBufferSource(); s.buffer=b; s.connect(oc.destination); s.start(); const d=(await oc.startRendering()).getChannelData(0), v=new DataView(new ArrayBuffer(44+d.length*2)), w=(p,t)=>[...t].forEach((c,i)=>v.setUint8(p+i,c.charCodeAt()));
+  w(0,"RIFF"); v.setUint32(4,36+d.length*2,true); w(8,"WAVEfmt "); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true); v.setUint32(24,R,true); v.setUint32(28,R*2,true); v.setUint16(32,2,true); v.setUint16(34,16,true); w(36,"data"); v.setUint32(40,d.length*2,true);
+  for(let i=0;i<d.length;i++) v.setInt16(44+i*2,Math.max(-1,Math.min(1,d[i]))*32767,true); return new Blob([v],{type:"audio/wav"}); }
+
+/* ---------- saving: first on the phone, then online; nothing is lost without internet ---------- */
+const Q=new Map(); let busy=false, DB=null;
+const idb=(m,f)=>new Promise((ok,no)=>{ if(!DB) return ok([]); const r=f(DB.transaction("clips",m).objectStore("clips")); r.onsuccess=()=>ok(r.result); r.onerror=()=>no(r.error); });
+async function openDb(){ await new Promise(ok=>{ try{ const r=indexedDB.open("tqii-qaida-record",1); r.onupgradeneeded=()=>r.result.createObjectStore("clips",{keyPath:"f"}); r.onsuccess=()=>{ DB=r.result; ok(); }; r.onerror=ok; }catch{ ok(); } });
+  for(const c of await idb("readonly",s=>s.getAll()).catch(()=>[])) Q.set(c.f,c); }
+async function keep(g,f,part){ const c={f,g,b:null}; Q.set(f,c); note(); c.b=await wav(part); await idb("readwrite",s=>s.put({f,g,b:c.b})).catch(()=>{}); push(); }
+function note(bad){ const u=$("#up"); u.className=bad?"bad":""; u.textContent=Q.size?(bad?`ইন্টারনেট নেই, ${bnN(Q.size)}টি ফোনে জমা`:`জমা হচ্ছে… ${bnN(Q.size)}`):"সব জমা হয়েছে ✓"; }
+async function push(){ if(busy) return; busy=true;
+  for(let c;(c=[...Q.values()].find(x=>x.b));){ const id=c.f.slice(2,6), old=done[c.g].get(c.f), nm=id+".wav"; note(); let error; try{ ({error}=await sb.storage.from(BK).upload(`${c.g}/${nm}`,c.b,{upsert:true,contentType:"audio/wav"})); }catch(e){ error=e; }
+    if(error){ note(true); clearTimeout(push.h); push.h=setTimeout(push,8000); busy=false; return; }
+    if(old&&old!==nm) await sb.storage.from(BK).remove([`${c.g}/${old}`]).catch(()=>{});
+    done[c.g].set(c.f,nm); if(Q.get(c.f)===c){ Q.delete(c.f); await idb("readwrite",s=>s.delete(c.f)).catch(()=>{}); } }
+  busy=false; note(); }
+addEventListener("online",push); addEventListener("beforeunload",e=>{ if(on||Q.size) e.preventDefault(); });
+
+/* ---------- listening ---------- */
+const au=new Audio();
+async function url(l){ const c=Q.get(l.f); if(c?.b) return URL.createObjectURL(c.b); const {data,error}=await sb.storage.from(BK).createSignedUrl(`${lang}/${done[lang].get(l.f)}`,600); if(error) throw error; return data.signedUrl; }
+async function listen(){ const L=lines(), all=$("#left").textContent==="পৃষ্ঠা শুনুন", run=playing={}, back=cur;
+  for(let i=all?0:cur;i<L.length;i++){ if(!has(L[i].f)) continue; cur=i; show(); try{ au.src=await url(L[i]); if(playing!==run) return; await au.play(); await new Promise(ok=>{ au.onended=au.onerror=au.onpause=ok; }); }catch{ toast("শোনা যাচ্ছে না, আবার চেষ্টা করুন।"); break; } if(playing!==run) return; if(!all) break; }
+  playing=null; cur=back; show(); }
+function stopPlay(){ if(!playing) return; playing=null; au.pause(); show(); }
+
+/* ---------- start ---------- */
+async function loadDone(){ for(const l of ["bn"]){ done[l].clear(); for(let off=0;;off+=1000){ const {data,error}=await sb.storage.from(BK).list(l,{limit:1000,offset:off}); if(error) return false;
+    for(const f of data) if(f.id) done[l].set((+f.name.slice(0,4)<5000?"bn":"ar")+f.name.slice(0,4)+".ogg",f.name); if(data.length<1000) break; } } return true; }
+async function start(){ $("#login").hidden=true; toast("পৃষ্ঠাগুলো আনা হচ্ছে…");
+  const ok=await sb.rpc("can_record_qaida").then(r=>r.data!==false,()=>true);
+  if(!ok||!(await loadDone())){ $("#le").textContent="এই অ্যাকাউন্টে রেকর্ড করার অনুমতি নেই। শিক্ষক বা অ্যাডমিন অ্যাকাউন্ট লাগবে।"; await sb.auth.signOut(); $("#login").hidden=false; return; }
+  await openDb(); $("#app").hidden=false; if(!P.length) await loadBook(); open(+mem.get("qr_page","0")||0); $("#toast").classList.remove("on"); note(); if(Q.size) push(); if(!mem.get("qr_help","")) $("#help").hidden=false; }
 const { data:{ session } } = await sb.auth.getSession();
-if(session) start(); else $("#login").classList.remove("hidden");
+if(session) start(); else $("#login").hidden=false;
 </script>
 </body>
 </html>

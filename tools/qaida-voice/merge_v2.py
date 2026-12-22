@@ -12,7 +12,7 @@ for p in glob.glob(f"{SHARDS}/**/part*.json", recursive=True):
             if fn not in hum: shutil.copy(f"{d}/{fn}", f"{AUD}/{fn}"); man[l][k] = fn; n += 1
 total = sum(len(v) for v in ai_man.values())
 if total < 1300 and not os.environ.get("PARTIAL"): sys.exit(f"only {total} clips generated - not replacing")
-man["voice"] = {"bn": "BanglaBox (MIT)", "en": "Kokoro-82M af_heart (Apache-2.0)"}
+man["voice"] = {"bn": f"BanglaBox {os.environ.get('BN_REF', 'ref_male.wav')} (MIT)", "en": f"Kokoro-82M {os.environ.get('EN_VOICE', 'am_michael')} (Apache-2.0)"}
 json.dump(man, open(f"{AUD}/manifest.json", "w", encoding="utf-8"), ensure_ascii=False)
 json.dump(ai_man, open(f"{AI}/manifest.json", "w", encoding="utf-8"), ensure_ascii=False)
 print("replaced", n, "of", total)

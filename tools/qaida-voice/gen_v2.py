@@ -6,8 +6,8 @@ import numpy as np, torch
 
 SRC, OUT, SH, NS = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
 KIT = os.path.abspath(os.environ.get("KIT", "kit"))
-BN_REF = os.path.join(KIT, "voices", os.environ.get("BN_REF", "ref_female.wav"))
-EN_VOICE = os.environ.get("EN_VOICE", "af_heart")
+BN_REF = os.path.join(KIT, "voices", os.environ.get("BN_REF", "ref_male.wav"))
+EN_VOICE = os.environ.get("EN_VOICE", "am_michael")
 SR = 24000
 os.makedirs(OUT, exist_ok=True)
 torch.set_num_threads(os.cpu_count() or 4)

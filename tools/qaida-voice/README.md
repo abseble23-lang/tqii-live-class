@@ -13,3 +13,9 @@ Regenerate after changing lesson text:
 3. `pip install coqui-tts num2words torch` then `python synth.py sentences.json ../../web-qaida/audio`
    (resumable; only new sentences are generated).
 4. `node cover.js ../../web-qaida/index.html ../../web-qaida/audio/manifest.json` should report no misses.
+
+## Recording page (`admin/qaida-record/`)
+The reader sees the app's own page, reads line after line, and the page cuts one clip per line at each pause. Clips are saved as
+`bn/<number>.wav` in the `qaida-voice` bucket: 0-4999 = place in `sentences.json`, 5000+ = place in `web-qaida/audio/arabic.json`
+(cells with only Arabic; run `arabic.js` after the book text changes). `use_recordings.json` says per language whether the
+recordings play in the app. While it is `false` they stay saved online and the AI voice plays.

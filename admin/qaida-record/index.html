@@ -192,56 +192,65 @@ function drawList(){ $("#pl").replaceChildren(...P.map((p,i)=>{ const li=documen
 $("#pick").onclick=()=>{ stopPlay(); drawList(); $("#list").hidden=false; $("#pl .cur")?.scrollIntoView({block:"center"}); };
 $("#lc").onclick=()=>$("#list").hidden=true; $("#hb").onclick=()=>{ $("#list").hidden=true; $("#help").hidden=false; }; $("#hc").onclick=()=>{ $("#help").hidden=true; mem.set("qr_help","1"); };
 
-/* ---------- recording: one long take, cut at every line ---------- */
-let ac=null, stream=null, node=null, SR=48000, buf=[], spoken=0, quiet=0, floor=[], lock=null;
+/* ---------- recording ----------
+   The browser's own recorder keeps the sound (a fresh one per line, so a busy phone loses nothing); the sound graph below only
+   watches the level to find the pauses. Phone "enhancement" stays off: it makes a voice tremble. */
+let ac=null, stream=null, node=null, mr=null, SR=48000, secs=0, spoken=0, quiet=0, floor=[], lock=null;
 const WK=`registerProcessor("tap",class extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(2048);this.n=0}process(i){const c=i[0][0];if(c){this.b.set(c,this.n);this.n+=c.length;if(this.n>=2048){this.port.postMessage(this.b.slice());this.n=0}}return true}})`;
 async function mic(){ if(node&&stream.getAudioTracks()[0].readyState==="live") return;
-  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:true,autoGainControl:true,channelCount:1}});
-  ac=ac||new (window.AudioContext||window.webkitAudioContext)(); SR=ac.sampleRate;
+  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});
+  ac=ac||new (window.AudioContext||window.webkitAudioContext)({latencyHint:"playback"}); SR=ac.sampleRate;
   if(!mic.ok){ const u=URL.createObjectURL(new Blob([WK],{type:"text/javascript"})); await ac.audioWorklet.addModule(u); mic.ok=1; }
   node=new AudioWorkletNode(ac,"tap"); node.port.onmessage=e=>take(e.data); ac.createMediaStreamSource(stream).connect(node); node.connect(ac.destination);
   stream.getAudioTracks()[0].onended=()=>{ if(on) stop(); }; }
+function roll(){ const old=mr, ch=[], r=mr=new MediaRecorder(stream,{audioBitsPerSecond:192000}); r.ondataavailable=e=>{ if(e.data.size) ch.push(e.data); };
+  r.done=new Promise(ok=>r.onstop=()=>ok(new Blob(ch,{type:r.mimeType}))); r.start(); if(old&&old.state!=="inactive") old.stop(); }   // the next one starts before the last one ends
 const need=()=>{ const t=lines()[cur].t; return t.replace(AR,"").trim()?Math.max(.25,t.replace(AR,"").length/13*.5):Math.max(.15,t.split(" ").length*.14); };        // least speech, in seconds, before a pause can end the line
 function take(a){ if(!on) return; let s=0; for(const v of a) s+=v*v; const db=10*Math.log10(s/a.length+1e-10), dt=a.length/SR;
   floor.push(db); if(floor.length>400) floor.shift(); const f=[...floor].sort((x,y)=>x-y)[Math.floor(floor.length*.05)], loud=db>Math.max(-55,Math.min(f+12,-32));
-  $("#lv").style.width=Math.max(0,Math.min(100,(db+60)*2))+"%"; buf.push({a,loud});
+  $("#lv").style.width=Math.max(0,Math.min(100,(db+60)*2))+"%"; secs+=dt;
   if(loud){ spoken+=dt; quiet=0; } else quiet+=dt;
   if($("#auto").checked && quiet>=1.1 && spoken>=need()) cut(false);
-  else if(buf.length*dt>58){ toast("লাইনটা অনেক লম্বা হয়ে গেছে, আবার পড়ুন।"); fresh(); } }
-const fresh=()=>{ buf=[]; spoken=0; quiet=0; };
+  else if(secs>58){ toast("লাইনটা অনেক লম্বা হয়ে গেছে, আবার পড়ুন।"); fresh(); roll(); } }
+const fresh=()=>{ secs=0; spoken=0; quiet=0; };
 function cut(hand){ if(spoken<.12){ if(hand) toast("কিছু শোনা যায়নি, লাইনটা পড়ুন।"); return false; }
-  const L=lines(), l=L[cur], k=Math.ceil(.35*SR/2048), i0=buf.findIndex(x=>x.loud), i1=buf.findLastIndex(x=>x.loud);
-  const part=buf.slice(Math.max(0,i0-k),i1+1+k).map(x=>x.a); last=cur; fresh(); keep(lang,l.f,part);
+  const L=lines(), l=L[cur]; last=cur; fresh(); keep(lang,l.f,mr.done);
   if(one) return stop(true),true;
-  const n=L.findIndex((x,j)=>j>cur&&!has(x.f)); if(n<0) return stop(true),true; cur=n; show(); return true; }
+  const n=L.findIndex((x,j)=>j>cur&&!has(x.f)); if(n<0) return stop(true),true; cur=n; roll(); show(); return true; }
 let last=-1;
-function again(){ if(spoken<.3 && last>=0 && last!==cur){ cur=last; last=-1; } fresh(); show(); toast("লাইনটা আবার পড়ুন"); }
+function again(){ if(spoken<.3 && last>=0 && last!==cur){ cur=last; last=-1; } fresh(); roll(); show(); toast("লাইনটা আবার পড়ুন"); }
 async function rec(){ stopPlay(); try{ await mic(); }catch{ toast("মাইক্রোফোন চালু হয়নি। ব্রাউজারে অনুমতি দিন।"); return; } if(ac.state!=="running") await ac.resume();
-  one=has(lines()[cur].f); last=-1; floor=[]; fresh(); on=true; show(); try{ lock=await navigator.wakeLock?.request("screen"); }catch{} }
+  one=has(lines()[cur].f); last=-1; floor=[]; fresh(); roll(); on=true; show(); try{ lock=await navigator.wakeLock?.request("screen"); }catch{} }
 function stop(ended){ if(!on) return; if(!ended && spoken>=need()*1.4 && quiet>.25){ one=true; cut(false); return; }
-  on=false; fresh(); lock?.release?.(); lock=null; $("#lv").style.width=0; stream?.getTracks().forEach(t=>t.stop()); node?.disconnect(); node=null;
+  on=false; fresh(); lock?.release?.(); lock=null; $("#lv").style.width=0; if(mr&&mr.state!=="inactive") mr.stop(); mr=null; stream?.getTracks().forEach(t=>t.stop()); node?.disconnect(); node=null;
   const n=lines().findIndex(l=>!has(l.f)); if(ended&&!one&&n>=0) cur=n; show(); }
 $("#rec").onclick=()=>on?stop():rec();
 document.addEventListener("visibilitychange",()=>{ if(document.hidden&&on) stop(); });
 document.addEventListener("keydown",e=>{ if($("#app").hidden||!$("#list").hidden||!$("#help").hidden||e.target.matches("input,button")) return; if(e.code==="Space"){ e.preventDefault(); on?cut(true):rec(); } });
 
-async function wav(parts){ const n=parts.reduce((a,p)=>a+p.length,0), R=24000, oc=new OfflineAudioContext(1,Math.ceil(n*R/SR),R), b=oc.createBuffer(1,n,SR); let o=0; for(const p of parts){ b.copyToChannel(p,0,o); o+=p.length; }
-  const s=oc.createBufferSource(); s.buffer=b; s.connect(oc.destination); s.start(); const d=(await oc.startRendering()).getChannelData(0), v=new DataView(new ArrayBuffer(44+d.length*2)), w=(p,t)=>[...t].forEach((c,i)=>v.setUint8(p+i,c.charCodeAt()));
+/* one line of sound: cut the silence at both ends, bring it to an even loudness, 24 kHz WAV */
+async function wav(blob){ const R=24000, full=(await new OfflineAudioContext(1,1,R).decodeAudioData(await blob.arrayBuffer())).getChannelData(0), H=480, db=[];
+  for(let i=0;i+H<=full.length;i+=H){ let s=0; for(let j=i;j<i+H;j++) s+=full[j]*full[j]; db.push(10*Math.log10(s/H+1e-10)); }
+  const top=Math.max(...db), low=[...db].sort((a,b)=>a-b)[Math.floor(db.length*.05)], lim=Math.min(top-12,Math.max(top-42,low+9)), i0=db.findIndex(x=>x>lim), i1=db.findLastIndex(x=>x>lim);
+  if(!(top>-60)) throw Error("silent"); const d=full.slice(Math.max(0,i0*H-R*.3),Math.min(full.length,(i1+1)*H+R*.35)); let pk=0; for(const x of d) pk=Math.max(pk,Math.abs(x));
+  const g=Math.min(12,.85/pk), F=R*.01; for(let i=0;i<d.length;i++) d[i]*=g*Math.min(1,i/F,(d.length-1-i)/F);
+  const v=new DataView(new ArrayBuffer(44+d.length*2)), w=(p,t)=>[...t].forEach((c,i)=>v.setUint8(p+i,c.charCodeAt()));
   w(0,"RIFF"); v.setUint32(4,36+d.length*2,true); w(8,"WAVEfmt "); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true); v.setUint32(24,R,true); v.setUint32(28,R*2,true); v.setUint16(32,2,true); v.setUint16(34,16,true); w(36,"data"); v.setUint32(40,d.length*2,true);
   for(let i=0;i<d.length;i++) v.setInt16(44+i*2,Math.max(-1,Math.min(1,d[i]))*32767,true); return new Blob([v],{type:"audio/wav"}); }
 
 /* ---------- saving: first on the phone, then online; nothing is lost without internet ---------- */
+const weak=new Map();   // recordings of 22 December 2026 (NNNN.wav) with a trembling sound: shown as still to be read, replaced when read again
 const Q=new Map(); let busy=false, DB=null;
 const idb=(m,f)=>new Promise((ok,no)=>{ if(!DB) return ok([]); const r=f(DB.transaction("clips",m).objectStore("clips")); r.onsuccess=()=>ok(r.result); r.onerror=()=>no(r.error); });
 async function openDb(){ await new Promise(ok=>{ try{ const r=indexedDB.open("tqii-qaida-record",1); r.onupgradeneeded=()=>r.result.createObjectStore("clips",{keyPath:"f"}); r.onsuccess=()=>{ DB=r.result; ok(); }; r.onerror=ok; }catch{ ok(); } });
   for(const c of await idb("readonly",s=>s.getAll()).catch(()=>[])) Q.set(c.f,c); }
-async function keep(g,f,part){ const c={f,g,b:null}; Q.set(f,c); note(); c.b=await wav(part); await idb("readwrite",s=>s.put({f,g,b:c.b})).catch(()=>{}); push(); }
+async function keep(g,f,take){ const c={f,g,b:null}; Q.set(f,c); note(); try{ c.b=await wav(await take); }catch{ if(Q.get(f)===c) Q.delete(f); note(); show(); toast("একটা লাইনের আওয়াজ আসেনি, লাইনটা আবার পড়ুন।"); return; } await idb("readwrite",s=>s.put({f,g,b:c.b})).catch(()=>{}); push(); }
 function note(bad){ const u=$("#up"); u.className=bad?"bad":""; u.textContent=Q.size?(bad?`ইন্টারনেট নেই, ${bnN(Q.size)}টি ফোনে জমা`:`জমা হচ্ছে… ${bnN(Q.size)}`):"সব জমা হয়েছে ✓"; }
 async function push(){ if(busy) return; busy=true;
-  for(let c;(c=[...Q.values()].find(x=>x.b));){ const id=c.f.slice(2,6), old=done[c.g].get(c.f), nm=id+".wav"; note(); let error; try{ ({error}=await sb.storage.from(BK).upload(`${c.g}/${nm}`,c.b,{upsert:true,contentType:"audio/wav"})); }catch(e){ error=e; }
+  for(let c;(c=[...Q.values()].find(x=>x.b));){ const id=c.f.slice(2,6), old=done[c.g].get(c.f)||weak.get(c.f), nm=id+"-2.wav"; note(); let error; try{ ({error}=await sb.storage.from(BK).upload(`${c.g}/${nm}`,c.b,{upsert:true,contentType:"audio/wav"})); }catch(e){ error=e; }
     if(error){ note(true); clearTimeout(push.h); push.h=setTimeout(push,8000); busy=false; return; }
     if(old&&old!==nm) await sb.storage.from(BK).remove([`${c.g}/${old}`]).catch(()=>{});
-    done[c.g].set(c.f,nm); if(Q.get(c.f)===c){ Q.delete(c.f); await idb("readwrite",s=>s.delete(c.f)).catch(()=>{}); } }
+    weak.delete(c.f); done[c.g].set(c.f,nm); if(Q.get(c.f)===c){ Q.delete(c.f); await idb("readwrite",s=>s.delete(c.f)).catch(()=>{}); } }
   busy=false; note(); }
 addEventListener("online",push); addEventListener("beforeunload",e=>{ if(on||Q.size) e.preventDefault(); });
 
@@ -255,7 +264,7 @@ function stopPlay(){ if(!playing) return; playing=null; au.pause(); show(); }
 
 /* ---------- start ---------- */
 async function loadDone(){ for(const l of ["bn"]){ done[l].clear(); for(let off=0;;off+=1000){ const {data,error}=await sb.storage.from(BK).list(l,{limit:1000,offset:off}); if(error) return false;
-    for(const f of data) if(f.id) done[l].set((+f.name.slice(0,4)<5000?"bn":"ar")+f.name.slice(0,4)+".ogg",f.name); if(data.length<1000) break; } } return true; }
+    for(const f of data) if(f.id) (/^\d{4}\.wav$/.test(f.name)?weak:done[l]).set((+f.name.slice(0,4)<5000?"bn":"ar")+f.name.slice(0,4)+".ogg",f.name); if(data.length<1000) break; } } return true; }
 async function start(){ $("#login").hidden=true; toast("পৃষ্ঠাগুলো আনা হচ্ছে…");
   const ok=await sb.rpc("can_record_qaida").then(r=>r.data!==false,()=>true);
   if(!ok||!(await loadDone())){ $("#le").textContent="এই অ্যাকাউন্টে রেকর্ড করার অনুমতি নেই। শিক্ষক বা অ্যাডমিন অ্যাকাউন্ট লাগবে।"; await sb.auth.signOut(); $("#login").hidden=false; return; }

@@ -47,6 +47,8 @@ header .t small{display:block;font-size:13px;color:#dbe6ff}
 #rec.on{background:var(--navy);box-shadow:0 0 0 3px var(--navy),0 0 0 9px #0f1f5c26}
 .set{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;font-size:14px;color:var(--muted)}
 .set label{display:flex;gap:8px;align-items:center;min-height:32px}.set input{width:20px;height:20px;accent-color:var(--navy)}
+#line.blk{font-size:16px;font-weight:500;max-height:none}#line.blk b{display:block;font-size:19px;font-weight:700}
+#left.no{border-color:var(--red);color:var(--red)}#right.yes{background:var(--ok);border-color:var(--ok);color:#fff}
 #up.bad{color:var(--red);font-weight:600}
 /* sheets */
 .sheet{position:fixed;inset:0;background:#0a133099;display:grid;align-items:end;z-index:5}
@@ -82,7 +84,7 @@ header .t small{display:block;font-size:13px;color:#dbe6ff}
     <div id="line"></div><div id="tip" hidden>এই লাইনে আরবি অংশটুকু পড়বেন না। একই লাইন অন্য পৃষ্ঠায় অন্য আরবির সাথেও বাজবে।</div>
     <div class="lvl"><i id="lv"></i></div>
     <div class="row"><button class="b" id="left"></button><button id="rec">রেকর্ড</button><button class="b gold" id="right"></button></div>
-    <div class="set"><label><input type="checkbox" id="auto"> থামলে নিজে থেকে পরের লাইন</label><span id="up" role="status"></span></div>
+    <div class="set"><label id="al"><input type="checkbox" id="auto"> থামলে নিজে থেকে পরের লাইন</label><span id="up" role="status"></span></div>
   </div></div>
 </div>
 
@@ -90,15 +92,16 @@ header .t small{display:block;font-size:13px;color:#dbe6ff}
   <h2>পৃষ্ঠা বেছে নিন</h2>
   <ul class="pl" id="pl"></ul>
   <div class="seg" style="margin-top:14px"><button class="b" id="hb">নিয়ম দেখুন</button><button class="b" id="out">লগআউট</button><button class="b gold" id="lc">বন্ধ করুন</button></div>
+  <button class="b" id="mode" style="width:100%"></button>
 </div></div>
 <div class="sheet" id="help" hidden><div>
   <h2>যেভাবে রেকর্ড করবেন</h2>
-  <ol class="help"><li>নিরিবিলি ঘরে বসুন, ফ্যান বন্ধ রাখুন, ফোন মুখ থেকে এক বিঘত দূরে রাখুন।</li>
-    <li><b>রেকর্ড</b> চাপুন। উপরের পৃষ্ঠায় যে লাইনটা হলুদ হবে, সেটা পড়ুন।</li>
-    <li>যে ঘরে শুধু আরবি আছে, সেখানে আরবি উচ্চারণটুকু পড়ুন। বাংলা লাইনের ভেতরে আরবি শব্দ থাকলে সেটাও পড়ুন। ইংরেজি পড়তে হবে না।</li>
-    <li>লাইন শেষে এক-দুই সেকেন্ড থামুন। দাগ নিজেই পরের লাইনে যাবে। চাইলে <b>পরের লাইন</b> চাপতে পারেন।</li>
-    <li>ভুল হলে <b>আবার পড়ি</b> চাপুন, শুধু ওই লাইনটা আবার পড়ুন।</li>
-    <li>যেকোনো সময় থামতে পারেন। যতটুকু পড়েছেন জমা থাকবে, পরে সেখান থেকেই শুরু হবে।</li></ol>
+  <ol class="help"><li>নিরিবিলি ঘরে বসুন, ফ্যান বন্ধ রাখুন, ব্লুটুথ হেডফোন খুলে রাখুন। ফোন মুখ থেকে এক বিঘত দূরে রাখুন।</li>
+    <li>পৃষ্ঠাটা কয়েকটা অংশে ভাগ করা আছে। যে অংশ পড়বেন, সেটায় চাপ দিন।</li>
+    <li><b>রেকর্ড</b> চেপে ওই অংশের সবগুলো লেখা একটানা পড়ুন। প্রতিটা লেখা বা ঘরের পরে এক সেকেন্ড থামুন। ঝাপসা লেখা আর ইংরেজি পড়তে হবে না।</li>
+    <li>ভুল হলে <b>রিসেট</b> চাপুন। আগেরটা বাদ যাবে, অংশটা শুরু থেকে আবার পড়ুন।</li>
+    <li>ঠিকমতো পড়া হলে <b>সাকসেস</b> চাপুন। অংশটা জমা হয়ে সবুজ হবে, আর পরের অংশ সামনে আসবে।</li>
+    <li>পড়ে আগে শুনে দেখতে চাইলে <b>থামুন</b> চাপুন, তারপর <b>শুনুন</b>।</li></ol>
   <button class="main" id="hc" style="margin-top:0">বুঝেছি</button>
 </div></div>
 <div id="toast" role="status"></div>
@@ -153,27 +156,72 @@ async function loadBook(){
   await new Promise((ok,no)=>{ fr.onload=ok; fr.onerror=no; fr.src="../qaida/index.html"; });
   W=fr.contentWindow; const d=W.document;
   const css=d.createElement("style"); css.textContent=`header,.nav,.lessonbar,.notice,.sayrow,.sheet{display:none!important} body{padding-bottom:40vh!important}
-   .qr-ok{box-shadow:inset 4px 0 0 #1f8a4c!important} .qr-now{outline:3px solid #e0a100!important;outline-offset:2px;border-radius:8px} .qr-now:not(.cart){background:#ffefb0!important}`;
+   .qr-ok{box-shadow:inset 4px 0 0 #1f8a4c!important} .qr-now{outline:3px solid #e0a100!important;outline-offset:2px;border-radius:8px} .qr-now:not(.cart){background:#ffefb0!important}
+   #qrb{position:absolute;left:0;top:0;width:0;height:0;pointer-events:none;z-index:50} #qrb i{position:absolute;box-sizing:border-box;border:2px dashed #7f9be0;border-radius:12px;font-style:normal}
+   #qrb i::before{content:attr(data-n);position:absolute;left:var(--b,-25px);top:4px;width:23px;height:27px;border-radius:8px 0 0 8px;background:#1d3f9e;color:#fff;font:700 14px/27px BookBn,"Hind Siliguri",sans-serif;text-align:center}
+   #qrb i.ok{border:2px solid #1f8a4c;background:#1f8a4c12} #qrb i.ok::before{background:#1f8a4c}
+   #qrb i.sel{border:3px solid #e0a100;background:#ffd84a2b} #qrb i.sel::before{background:#8a6200} #qrb i.live{border-color:#d92d3a;background:#d92d3a0f} #qrb i.live::before{background:#d92d3a} .qr-skip{opacity:.25!important}
+   #app .paper *{columns:auto!important}`;
   d.head.append(css); W.document.documentElement.dataset.theme="light";
   const ids=[...d.querySelectorAll(".lc[data-open]")].map(b=>({id:b.dataset.open,t:b.querySelector("b").textContent}));
+  await Promise.race([d.fonts.ready,new Promise(ok=>setTimeout(ok,4000))]);   // the parts are measured on the page, so its letters must be there first
   const seen={}, by={};                                    // same spoken line with different Arabic on two pages
   for(const p of ids){ W.lesson(p.id); const o={...p}; o.bn=scan("bn").map(({f,t})=>{ const a=(t.match(AR)||[]).join(" "); if(by[f]!==undefined && by[f]!==a) mixed.add(f); by[f]??=a; return {f,t}; })
       .filter(x=>!seen[x.f]&&(seen[x.f]=1)); P.push(o); }
-  W.addEventListener("click",e=>{ e.preventDefault(); e.stopImmediatePropagation(); if(on) return;   // tap a line = choose it
+  new W.ResizeObserver(()=>{ if(blk&&B.length) drawBlocks(); }).observe(d.body);
+  W.addEventListener("click",e=>{ e.preventDefault(); e.stopImmediatePropagation(); if(on||held) return;
+    if(blk){ const x=e.clientX+W.scrollX, y=e.clientY+W.scrollY, n=B.findIndex(b=>b.box&&x>=b.box.l&&x<=b.box.r&&y>=b.box.t-14&&y<=b.box.z); if(n>=0){ stopPlay(); toBlock(n); } return; }   // tap a line = choose it
     let n=-1; for(let x=e.target;x&&n<0;x=x.parentElement) n=lines().findIndex(l=>l.el===x); if(n>=0){ stopPlay(); cur=n; show(); } },true);
 }
 function open(i,at){ stopPlay(); pg=Math.max(0,Math.min(P.length-1,i)); W.lesson(P[pg].id); W.scrollTo(0,0);
   const el=new Map(scan("bn").map(x=>[x.f,x.el])); lines().forEach(l=>l.el=el.get(l.f));
-  mem.set("qr_page",pg); const n=lines().findIndex(l=>!has(l.f)); cur=at??(n<0?0:n); show(); }
+  mem.set("qr_page",pg); const n=lines().findIndex((l,j)=>!got(pg,j)); cur=at??(n<0?0:n); makeBlocks(); if(!blk) return show(); const m=B.findIndex(b=>!blockOk(b)); toBlock(m<0?0:m); }
+/* ---------- parts of a page ----------
+   A page is read in parts of a few lines; one part is one recording and is cut into its lines later. A part that starts at line a
+   and ends at line b of page p is saved as bn/<7000 + p*45 + a>.webm, and its cacheControl says which lines: 1000000 + a*1000 + b. */
+let blk=mem.get("qr_mode","block")==="block";            // block = part by part; otherwise line by line
+const takes=new Map(), T0=7000, TN=45, CC=1e6;           // page -> Map(first line -> {b: last line, n: file name})
+const takeOf=(i,j)=>{ for(const [a,x] of takes.get(i)||[]) if(j>=a&&j<=x.b) return {a,...x}; return null; };
+const waits=(i,j)=>[...Q.values()].find(c=>c.pg===i&&j>=c.a&&j<=c.z);
 const has=f=>done[lang].has(f)||Q.has(f);
-const count=(i,g=lang)=>P[i][g].filter(l=>done[g].has(l.f)||Q.has(l.f)).length;
+const got=(i,j)=>has(P[i][lang][j].f)||!!takeOf(i,j)||!!waits(i,j);
+const count=(i,g=lang)=>P[i][g].filter((l,j)=>got(i,j)).length;
+let B=[], bi=0;
+function makeBlocks(){ const L=lines(), box=l=>l.el?.getBoundingClientRect(), len=t=>{ const b=t.replace(AR,"").trim(); return .8+(b?b.length/13:0)+(t.match(AR)||[]).length*.8; };
+  const kept=new Map([...takes.get(pg)||[]].map(([a,x])=>[a,x.b])); for(const q of Q.values()) if(q.pg===pg) kept.set(q.a,q.z);   // a part that is already read keeps its lines, whatever the screen size
+  B=[]; let c=null; for(let j=0;j<L.length;j++){ const z=kept.get(j); if(z>=j&&z<L.length){ B.push({a:j,b:z,w:0,low:0,fix:1}); j=z; c=null; continue; }
+    const l=L[j], x=box(l), w=len(l.t); if(!c||(x&&(c.w>=16||c.b-c.a>=6||(c.w>=5&&c.low-c.top>=340))&&x.top>=c.low-4)) B.push(c={a:j,b:j,w:0,low:-1e9,top:x?x.top:0}); c.b=j; c.w+=w; if(x) c.low=Math.max(c.low,x.bottom); }
+  const z=B[B.length-1], y=B[B.length-2]; if(y&&!y.fix&&!z.fix&&z.w<6){ y.b=z.b; B.pop(); }
+  skips(); drawBlocks(); }
+function skips(){ if(!blk) return; const L=lines().filter(l=>l.el), tw=W.document.createTreeWalker(W.document.querySelector("#app .paper"),4);   // fade what is not read here: English, and text that has its own sound already
+  while(tw.nextNode()){ const n=tw.currentNode, t=n.data, e=n.parentElement; if(!/[A-Za-z\u0600-\u06FF\u0980-\u09FF\uFB50-\uFEFF]/.test(t)) continue;
+    const l=L.find(x=>x.el.contains(e)), read=l&&(/[\u0980-\u09FF]/.test(t)||t.match(AR)||/TQII/.test(t)); if(!read&&![...e.children].some(x=>/[\u0980-\u09FF]/.test(x.textContent)&&L.some(y=>y.el===x||x.contains(y.el)||y.el.contains(x)))) e.classList.add("qr-skip"); } }
+const blockOk=b=>{ for(let j=b.a;j<=b.b;j++) if(!got(pg,j)) return false; return true; };
+function drawBlocks(){ const d=W.document; let o=d.getElementById("qrb"); if(!o){ o=d.createElement("div"); o.id="qrb"; d.body.append(o); } o.replaceChildren(); if(!blk) return;
+  B.forEach((b,n)=>{ let l=1e9,t=1e9,r=-1e9,z=-1e9; for(const x of lines().slice(b.a,b.b+1)) if(x.el){ const q=x.el.getBoundingClientRect(); l=Math.min(l,q.left-(x.el.tagName==="LI"?22:0)); t=Math.min(t,q.top); r=Math.max(r,q.right); z=Math.max(z,q.bottom); } if(r<l) return;
+    const ok=blockOk(b), i=d.createElement("i"), w=d.documentElement.clientWidth; b.box={l:Math.max(3,l-5),t:t+W.scrollY-3,r:Math.min(w-3,r+5),z:z+W.scrollY+3};
+    i.className=(ok?"ok ":"")+(n===bi?"sel ":"")+(n===bi&&on?"live":""); i.dataset.n=ok?"✓":bnN(n+1); i.dataset.a=b.a; i.dataset.b=b.b; i.style.setProperty("--b",Math.max(-25,-b.box.l)+"px"); Object.assign(i.style,{left:b.box.l+"px",top:b.box.t+"px",width:b.box.r-b.box.l+"px",height:b.box.z-b.box.t+"px"}); o.append(i); }); }
+function toBlock(n){ bi=n; const b=B[n]; show(); if(b?.box){ const h=fr.clientHeight, t=b.box.t-W.scrollY, z=b.box.z-W.scrollY; if(t<20||z>h-8) W.scrollBy({top:t-24,behavior:"smooth"}); } }
 
 /* ---------- screen ---------- */
-let on=false, one=false, playing=null;
-function show(){ const L=lines(), l=L[cur], n=count(pg), all=P.reduce((a,p)=>a+p[lang].length,0), dn=P.reduce((a,p,i)=>a+count(i),0);
+let on=false, one=false, playing=null, held=null, total=0, peak=-99;   // held = a stopped part, waiting for সাকসেস or রিসেট
+const mmss=t=>bnN(Math.floor(t/60))+":"+bnN(String(Math.floor(t%60)).padStart(2,"0"));
+function showBlock(){ const b=B[bi], ok=b&&blockOk(b), rest=B.filter(x=>!blockOk(x)).length, all=P.reduce((a,p)=>a+p[lang].length,0), dn=P.reduce((a,p,i)=>a+count(i),0);
+  $("#pt").textContent=P[pg].t; $("#ps").textContent=`পৃষ্ঠা ${bnN(pg+1)} / ${bnN(P.length)} · তালিকা দেখতে চাপুন`; $("#pb").style.width=100*dn/all+"%";
+  const busyNow=on||!!held; $("#pp").disabled=busyNow||pg===0; $("#pn").disabled=busyNow||pg===P.length-1; $("#pick").disabled=busyNow;
+  for(const x of lines()) x.el?.classList.remove("qr-now","qr-ok"); drawBlocks(); $("#tip").hidden=true; $("#al").hidden=true;
+  const l=$("#line"), h=document.createElement("b"), L=$("#left"), R=$("#right"), C=$("#rec"); l.className="blk"; L.className="b"; R.className="b gold"; C.classList.toggle("on",on||!!held);
+  if(!b){ h.textContent="এই পৃষ্ঠায় পড়ার নতুন লেখা নেই"; l.replaceChildren(h); $("#st").textContent=$("#ln").textContent=""; C.disabled=L.disabled=true; L.textContent="শুনুন"; C.textContent="রেকর্ড"; R.textContent="পরের পৃষ্ঠা"; R.disabled=pg===P.length-1; return; }
+  C.disabled=false; $("#ln").textContent=on||held?mmss(total):`অংশ ${bnN(bi+1)} / ${bnN(B.length)}`;
+  if(busyNow){ $("#st").textContent=on?"● রেকর্ড চলছে":playing?"বাজছে":"থামানো আছে"; h.textContent=on?`অংশ ${bnN(bi+1)} পড়ুন`:"ঠিক হয়েছে?"; l.replaceChildren(h,on?"ভুল হলে রিসেট, ঠিক হলে সাকসেস চাপুন।":"ঠিক থাকলে সাকসেস, না হলে রিসেট চাপুন।");
+    L.textContent="রিসেট"; L.classList.add("no"); L.disabled=false; R.textContent="✓ সাকসেস"; R.className="b yes"; R.disabled=false; C.textContent=on?"থামুন":playing?"থামুন":"শুনুন"; return; }
+  $("#st").textContent=playing?"বাজছে":!rest?"✓ এই পৃষ্ঠা শেষ, মাশাআল্লাহ":ok?"✓ এই অংশ রেকর্ড হয়েছে":"এই অংশ বাকি";
+  h.textContent=!rest?"পরের পৃষ্ঠায় যেতে পারেন":ok?"অন্য অংশে চাপ দিন":`রেকর্ড চেপে অংশ ${bnN(bi+1)} পড়ুন`; l.replaceChildren(h,!rest||ok?"আবার পড়তে চাইলে রেকর্ড চাপুন, নতুনটা বসে যাবে।":"হলুদ ঘরের লেখাগুলো একটানা পড়ুন। ঝাপসা লেখা পড়তে হবে না।");
+  L.textContent=playing?"থামুন":"শুনুন"; L.disabled=!ok; C.textContent="রেকর্ড"; R.textContent="পরের পৃষ্ঠা"; R.disabled=pg===P.length-1; }
+function show(){ if(blk) return showBlock(); $("#al").hidden=false; $("#line").classList.remove("blk"); $("#left").className="b"; $("#right").className="b gold"; const L=lines(), l=L[cur], n=count(pg), all=P.reduce((a,p)=>a+p[lang].length,0), dn=P.reduce((a,p,i)=>a+count(i),0);
   $("#pt").textContent=P[pg].t; $("#ps").textContent=`পৃষ্ঠা ${bnN(pg+1)} / ${bnN(P.length)} · তালিকা দেখতে চাপুন`; $("#pb").style.width=100*dn/all+"%";
   $("#pp").disabled=on||pg===0; $("#pn").disabled=on||pg===P.length-1; $("#pick").disabled=on;
-  for(const x of L) if(x.el){ x.el.classList.remove("qr-now"); x.el.classList.toggle("qr-ok",L.every(y=>y.el!==x.el||has(y.f))); }
+  for(const x of L) if(x.el){ x.el.classList.remove("qr-now"); x.el.classList.toggle("qr-ok",L.every((y,j)=>y.el!==x.el||got(pg,j))); }
   const full=n===L.length&&!on;
   $("#ln").textContent=L.length?`লাইন ${bnN(cur+1)} / ${bnN(L.length)}`:""; $("#rec").classList.toggle("on",on); $("#rec").textContent=on?"থামুন":"রেকর্ড"; $("#rec").disabled=!l;
   $("#line").textContent=""; $("#tip").hidden=true;
@@ -184,13 +232,15 @@ function show(){ const L=lines(), l=L[cur], n=count(pg), all=P.reduce((a,p)=>a+p
   $("#left").disabled=!on&&!n; $("#left").textContent=on?"আবার পড়ি":playing?"থামুন":has(l.f)&&!full?"এই লাইন শুনুন":"পৃষ্ঠা শুনুন";
   $("#right").textContent=on?"পরের লাইন":"পরের পৃষ্ঠা"; $("#right").disabled=!on&&pg===P.length-1;
   if(l.el){ l.el.classList.add("qr-now"); const r=l.el.getBoundingClientRect(), h=fr.clientHeight; if(r.top<12||r.bottom>h-12) W.scrollBy({top:r.top-Math.max(16,Math.min(h*.28,(h-r.height)/2)),behavior:"smooth"}); } }
-$("#left").onclick=()=>on?again():playing?stopPlay():listen(); $("#right").onclick=()=>on?cut(true):open(pg+1);
+$("#left").onclick=()=>blk?(on||held?reset():playing?stopPlay():listenBlock()):on?again():playing?stopPlay():listen();
+$("#right").onclick=()=>blk&&(on||held)?success():on?cut(true):open(pg+1);
+$("#mode").onclick=()=>{ blk=!blk; mem.set("qr_mode",blk?"block":"line"); $("#list").hidden=true; open(pg); };
 $("#pp").onclick=()=>open(pg-1); $("#pn").onclick=()=>open(pg+1);
 $("#auto").checked=mem.get("qr_auto","1")==="1"; $("#auto").onchange=e=>mem.set("qr_auto",e.target.checked?"1":"0");
 function drawList(){ $("#pl").replaceChildren(...P.map((p,i)=>{ const li=document.createElement("li"), b=document.createElement("button"), n=count(i), t=p[lang].length, x=document.createElement("b"), s=document.createElement("span");
     b.className=(n===t?"full ":"")+(i===pg?"cur":""); x.textContent=`${bnN(i+1)}. ${p.t}`; s.textContent=n===t?"✓ শেষ":`${bnN(n)} / ${bnN(t)}`; b.append(x,s); b.onclick=()=>{ $("#list").hidden=true; open(i); }; li.append(b); return li; })); }
-$("#pick").onclick=()=>{ stopPlay(); drawList(); $("#list").hidden=false; $("#pl .cur")?.scrollIntoView({block:"center"}); };
-$("#lc").onclick=()=>$("#list").hidden=true; $("#hb").onclick=()=>{ $("#list").hidden=true; $("#help").hidden=false; }; $("#hc").onclick=()=>{ $("#help").hidden=true; mem.set("qr_help","1"); };
+$("#pick").onclick=()=>{ stopPlay(); drawList(); $("#mode").textContent=blk?"একটা একটা লাইন করে পড়তে চাই":"কয়েক লাইনের অংশ করে পড়তে চাই"; $("#list").hidden=false; $("#pl .cur")?.scrollIntoView({block:"center"}); };
+$("#lc").onclick=()=>$("#list").hidden=true; $("#hb").onclick=()=>{ $("#list").hidden=true; $("#help").hidden=false; }; $("#hc").onclick=()=>{ $("#help").hidden=true; mem.set("qr_help3","1"); };
 
 /* ---------- recording ----------
    The browser's own recorder keeps the sound (a fresh one per line, so a busy phone loses nothing); the sound graph below only
@@ -201,15 +251,16 @@ async function mic(){ if(node&&stream.getAudioTracks()[0].readyState==="live") r
   stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});
   ac=ac||new (window.AudioContext||window.webkitAudioContext)({latencyHint:"playback"}); SR=ac.sampleRate;
   if(!mic.ok){ const u=URL.createObjectURL(new Blob([WK],{type:"text/javascript"})); await ac.audioWorklet.addModule(u); mic.ok=1; }
-  node=new AudioWorkletNode(ac,"tap"); node.port.onmessage=e=>take(e.data); ac.createMediaStreamSource(stream).connect(node); node.connect(ac.destination);
+  node=new AudioWorkletNode(ac,"tap"); node.port.onmessage=e=>take(e.data); node.src=ac.createMediaStreamSource(stream); node.src.connect(node); node.connect(ac.destination);
   stream.getAudioTracks()[0].onended=()=>{ if(on) stop(); }; }
-function roll(){ const old=mr, ch=[], r=mr=new MediaRecorder(stream,{audioBitsPerSecond:192000}); r.ondataavailable=e=>{ if(e.data.size) ch.push(e.data); };
+function roll(){ const old=mr, ch=[], r=mr=new MediaRecorder(stream,{audioBitsPerSecond:blk?64000:192000}); r.ondataavailable=e=>{ if(e.data.size) ch.push(e.data); };
   r.done=new Promise(ok=>r.onstop=()=>ok(new Blob(ch,{type:r.mimeType}))); r.start(); if(old&&old.state!=="inactive") old.stop(); }   // the next one starts before the last one ends
 const need=()=>{ const t=lines()[cur].t; return t.replace(AR,"").trim()?Math.max(.25,t.replace(AR,"").length/13*.5):Math.max(.15,t.split(" ").length*.14); };        // least speech, in seconds, before a pause can end the line
 function take(a){ if(!on) return; let s=0; for(const v of a) s+=v*v; const db=10*Math.log10(s/a.length+1e-10), dt=a.length/SR;
   floor.push(db); if(floor.length>400) floor.shift(); const f=[...floor].sort((x,y)=>x-y)[Math.floor(floor.length*.05)], loud=db>Math.max(-55,Math.min(f+12,-32));
   $("#lv").style.width=Math.max(0,Math.min(100,(db+60)*2))+"%"; secs+=dt;
   if(loud){ spoken+=dt; quiet=0; } else quiet+=dt;
+  if(blk){ total+=dt; peak=Math.max(peak,db); $("#ln").textContent=mmss(total); if(total>6&&total-dt<=6&&peak<-50) toast("আওয়াজ খুব কম আসছে। ফোন কাছে আনুন, ব্লুটুথ বন্ধ করুন।"); if(total>330){ toast("অংশটা অনেক লম্বা হয়ে গেছে।"); stop(); } return; }
   if($("#auto").checked && quiet>=1.1 && spoken>=need()) cut(false);
   else if(secs>58){ toast("লাইনটা অনেক লম্বা হয়ে গেছে, আবার পড়ুন।"); fresh(); roll(); } }
 const fresh=()=>{ secs=0; spoken=0; quiet=0; };
@@ -217,16 +268,23 @@ function cut(hand){ if(spoken<.12){ if(hand) toast("কিছু শোনা �
   const L=lines(), l=L[cur]; last=cur; fresh(); keep(lang,l.f,mr.done);
   if(one) return stop(true),true;
   const n=L.findIndex((x,j)=>j>cur&&!has(x.f)); if(n<0) return stop(true),true; cur=n; roll(); show(); return true; }
+/* part by part: রিসেট throws the sound away and starts the same part again, সাকসেস saves it and goes to the next part */
+function reset(){ stopPlay(); held=null; total=0; peak=-99; if(on){ fresh(); roll(); show(); toast("আগেরটা বাদ। অংশটা শুরু থেকে পড়ুন।"); } else rec(); }
+function success(){ if(total<.8||peak<-55) return toast("কোনো আওয়াজ আসেনি। রিসেট চেপে আবার পড়ুন।"); stopPlay(); const b=B[bi], snd=held||mr.done; if(on) stop(true); held=null; keepBlock(pg,b.a,b.b,snd);
+  let n=B.findIndex((x,j)=>j>bi&&!blockOk(x)); if(n<0) n=B.findIndex(x=>!blockOk(x)); toBlock(n<0?bi:n); toast(n<0?"✓ জমা হলো। পৃষ্ঠা শেষ, মাশাআল্লাহ।":"✓ জমা হলো। এবার পরের অংশ।"); }
+async function keepBlock(i,a,z,take){ const id=T0+i*TN+a, f="pg"+id, c={f,g:lang,b:null,pg:i,a,z,cc:String(CC+a*1000+z)}; Q.set(f,c); note(); const b=await take, t=(b.type||"audio/webm").split(";")[0];
+  c.n=id+(t==="audio/mp4"?".m4a":t==="audio/ogg"?".ogg":".webm"); c.b=new Blob([b],{type:t}); await idb("readwrite",s=>s.put(c)).catch(()=>{}); push(); }
 let last=-1;
 function again(){ if(spoken<.3 && last>=0 && last!==cur){ cur=last; last=-1; } fresh(); roll(); show(); toast("লাইনটা আবার পড়ুন"); }
 async function rec(){ stopPlay(); try{ await mic(); }catch{ toast("মাইক্রোফোন চালু হয়নি। ব্রাউজারে অনুমতি দিন।"); return; } if(ac.state!=="running") await ac.resume();
-  one=has(lines()[cur].f); last=-1; floor=[]; fresh(); roll(); on=true; show(); try{ lock=await navigator.wakeLock?.request("screen"); }catch{} }
-function stop(ended){ if(!on) return; if(!ended && spoken>=need()*1.4 && quiet>.25){ one=true; cut(false); return; }
-  on=false; fresh(); lock?.release?.(); lock=null; $("#lv").style.width=0; if(mr&&mr.state!=="inactive") mr.stop(); mr=null; stream?.getTracks().forEach(t=>t.stop()); node?.disconnect(); node=null;
+  held=null; total=0; peak=-99; one=!blk&&has(lines()[cur].f); last=-1; floor=[]; fresh(); roll(); on=true; show(); try{ lock=await navigator.wakeLock?.request("screen"); }catch{} }
+function stop(ended){ if(!on) return; if(blk){ if(!ended) held=mr.done; ended=true; } if(!ended && spoken>=need()*1.4 && quiet>.25){ one=true; cut(false); return; }
+  on=false; fresh(); lock?.release?.(); lock=null; $("#lv").style.width=0; if(mr&&mr.state!=="inactive") mr.stop(); mr=null; stream?.getTracks().forEach(t=>t.stop()); if(node){ node.port.onmessage=null; node.src.disconnect(); node.disconnect(); } node=null;   // a node left running would count silence beside the voice: wrong clock, and pauses never found
+ 
   const n=lines().findIndex(l=>!has(l.f)); if(ended&&!one&&n>=0) cur=n; show(); }
-$("#rec").onclick=()=>on?stop():rec();
+$("#rec").onclick=()=>on?stop():held?(playing?stopPlay():play(async()=>[await held])):rec();
 document.addEventListener("visibilitychange",()=>{ if(document.hidden&&on) stop(); });
-document.addEventListener("keydown",e=>{ if($("#app").hidden||!$("#list").hidden||!$("#help").hidden||e.target.matches("input,button")) return; if(e.code==="Space"){ e.preventDefault(); on?cut(true):rec(); } });
+document.addEventListener("keydown",e=>{ if($("#app").hidden||!$("#list").hidden||!$("#help").hidden||e.target.matches("input,button")) return; if(e.code==="Space"){ e.preventDefault(); blk?(on||held?success():rec()):on?cut(true):rec(); } });
 
 /* one line of sound: cut the silence at both ends, bring it to an even loudness, 24 kHz WAV */
 async function wav(blob){ const R=24000, full=(await new OfflineAudioContext(1,1,R).decodeAudioData(await blob.arrayBuffer())).getChannelData(0), H=480, db=[];
@@ -247,12 +305,13 @@ async function openDb(){ await new Promise(ok=>{ try{ const r=indexedDB.open("tq
 async function keep(g,f,take){ const c={f,g,b:null}; Q.set(f,c); note(); try{ c.b=await wav(await take); }catch{ if(Q.get(f)===c) Q.delete(f); note(); show(); toast("একটা লাইনের আওয়াজ আসেনি, লাইনটা আবার পড়ুন।"); return; } await idb("readwrite",s=>s.put({f,g,b:c.b})).catch(()=>{}); push(); }
 function note(bad){ const u=$("#up"); u.className=bad?"bad":""; u.textContent=Q.size?(bad?`ইন্টারনেট নেই, ${bnN(Q.size)}টি ফোনে জমা`:`জমা হচ্ছে… ${bnN(Q.size)}`):"সব জমা হয়েছে ✓"; }
 async function push(){ if(busy) return; busy=true;
-  for(let c;(c=[...Q.values()].find(x=>x.b));){ const id=c.f.slice(2,6), old=done[c.g].get(c.f)||weak.get(c.f), nm=id+".wav"; note(); let error; try{ ({error}=await sb.storage.from(BK).upload(`${c.g}/${nm}`,c.b,{upsert:true,contentType:"audio/wav",cacheControl:"60"})); }catch(e){ error=e; }
+  for(let c;(c=[...Q.values()].find(x=>x.b));){ const id=c.f.slice(2,6), old=done[c.g].get(c.f)||weak.get(c.f), nm=c.n||id+".wav"; note(); let error; try{ ({error}=await sb.storage.from(BK).upload(`${c.g}/${nm}`,c.b,{upsert:true,contentType:c.n?c.b.type:"audio/wav",cacheControl:c.cc||"60"})); }catch(e){ error=e; }
     if(error){ note(true); clearTimeout(push.h); push.h=setTimeout(push,8000); busy=false; return; }
+    if(c.n){ if(!takes.has(c.pg)) takes.set(c.pg,new Map()); takes.get(c.pg).set(c.a,{b:c.z,n:nm}); if(Q.get(c.f)===c){ Q.delete(c.f); await idb("readwrite",s=>s.delete(c.f)).catch(()=>{}); } continue; }
     if(old&&old!==nm) await sb.storage.from(BK).remove([`${c.g}/${old}`]).catch(()=>{});
     weak.delete(c.f); done[c.g].set(c.f,nm); if(Q.get(c.f)===c){ Q.delete(c.f); await idb("readwrite",s=>s.delete(c.f)).catch(()=>{}); } }
   busy=false; note(); }
-addEventListener("online",push); addEventListener("beforeunload",e=>{ if(on||Q.size) e.preventDefault(); });
+addEventListener("online",push); addEventListener("beforeunload",e=>{ if(on||held||Q.size) e.preventDefault(); });
 
 /* ---------- listening ---------- */
 const au=new Audio();
@@ -260,15 +319,20 @@ async function url(l){ const c=Q.get(l.f); if(c?.b) return URL.createObjectURL(c
 async function listen(){ const L=lines(), all=$("#left").textContent==="পৃষ্ঠা শুনুন", run=playing={}, back=cur;
   for(let i=all?0:cur;i<L.length;i++){ if(!has(L[i].f)) continue; cur=i; show(); try{ au.src=await url(L[i]); if(playing!==run) return; await au.play(); await new Promise(ok=>{ au.onended=au.onerror=au.onpause=ok; }); }catch{ toast("শোনা যাচ্ছে না, আবার চেষ্টা করুন।"); break; } if(playing!==run) return; if(!all) break; }
   playing=null; cur=back; show(); }
+async function play(get){ const run=playing={}; show(); try{ for(const x of await get()){ const b=typeof x==="string"?x:URL.createObjectURL(await wav(x)); if(playing!==run) return; au.src=b; await au.play(); await new Promise(ok=>{ au.onended=au.onerror=au.onpause=ok; }); if(playing!==run) return; } }
+  catch{ if(playing===run) toast("শোনা যাচ্ছে না, আবার চেষ্টা করুন।"); } if(playing===run){ playing=null; show(); } }
+const listenBlock=()=>play(async()=>{ const o=[], b=B[bi]; for(let j=b.a;j<=b.b;j++){ const q=waits(pg,j), t=takeOf(pg,j); if(q?.b){ o.push(q.b); j=q.z; }
+    else if(t){ const {data,error}=await sb.storage.from(BK).createSignedUrl(`${lang}/${t.n}`,600); if(error) throw error; o.push(await (await fetch(data.signedUrl,{cache:"no-store"})).blob()); j=t.b; }
+    else if(has(lines()[j].f)) o.push(await url(lines()[j])); } return o; });
 function stopPlay(){ if(!playing) return; playing=null; au.pause(); show(); }
 
 /* ---------- start ---------- */
-async function loadDone(){ for(const l of ["bn"]){ done[l].clear(); for(let off=0;;off+=1000){ const {data,error}=await sb.storage.from(BK).list(l,{limit:1000,offset:off}); if(error) return false;
-    for(const f of data) if(f.id) (/\.wav$/.test(f.name)&&f.metadata?.cacheControl==="max-age=3600"?weak:done[l]).set((+f.name.slice(0,4)<5000?"bn":"ar")+f.name.slice(0,4)+".ogg",f.name); if(data.length<1000) break; } } return true; }
+async function loadDone(){ for(const l of ["bn"]){ done[l].clear(); takes.clear(); for(let off=0;;off+=1000){ const {data,error}=await sb.storage.from(BK).list(l,{limit:1000,offset:off}); if(error) return false;
+    for(const f of data) if(f.id&&+f.name.slice(0,4)>=T0){ const n=+f.name.slice(0,4)-T0, i=Math.floor(n/TN), a=n%TN, m=+((f.metadata?.cacheControl||"").match(/\d+/)||[0])[0]; if(!takes.has(i)) takes.set(i,new Map()); takes.get(i).set(a,{b:m>=CC?m%1000:a,n:f.name}); } else if(f.id) (/\.wav$/.test(f.name)&&f.metadata?.cacheControl==="max-age=3600"?weak:done[l]).set((+f.name.slice(0,4)<5000?"bn":"ar")+f.name.slice(0,4)+".ogg",f.name); if(data.length<1000) break; } } return true; }
 async function start(){ $("#login").hidden=true; toast("পৃষ্ঠাগুলো আনা হচ্ছে…");
   const ok=await sb.rpc("can_record_qaida").then(r=>r.data!==false,()=>true);
   if(!ok||!(await loadDone())){ $("#le").textContent="এই অ্যাকাউন্টে রেকর্ড করার অনুমতি নেই। শিক্ষক বা অ্যাডমিন অ্যাকাউন্ট লাগবে।"; await sb.auth.signOut(); $("#login").hidden=false; return; }
-  await openDb(); $("#app").hidden=false; $("#app").inert=true; if(!P.length) await loadBook(); $("#app").inert=false; open(+mem.get("qr_page","0")||0); $("#toast").classList.remove("on"); note(); if(Q.size) push(); if(!mem.get("qr_help","")) $("#help").hidden=false; }
+  await openDb(); $("#app").hidden=false; $("#app").inert=true; if(!P.length) await loadBook(); $("#app").inert=false; open(+mem.get("qr_page","0")||0); $("#toast").classList.remove("on"); note(); if(Q.size) push(); if(!mem.get("qr_help3","")) $("#help").hidden=false; }
 const { data:{ session } } = await sb.auth.getSession();
 if(session) start(); else $("#login").hidden=false;
 </script>

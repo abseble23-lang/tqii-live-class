@@ -300,8 +300,8 @@ table.t td.arcell{padding-bottom:3mm}table.pos td.pc{padding-bottom:1.4mm}
 </div></nav>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="কণ্ঠ সেটিংস"><div class="box">
  <h3>কণ্ঠ ও ক্লাস সেটিংস · Voice settings</h3>
- <label for="vbn">বাংলা কণ্ঠ · Bangla voice</label><select id="vbn"></select>
- <label for="ven">English voice</label><select id="ven"></select>
+ <div hidden><label for="vbn">বাংলা কণ্ঠ · Bangla voice</label><select id="vbn"></select>
+ <label for="ven">English voice</label><select id="ven"></select></div>
  <label for="rate">গতি · Speed <span id="rv"></span></label><input type="range" id="rate" min="0.6" max="1.3" step="0.05">
  <label><input type="checkbox" id="cm"> ক্লাস মোড — বড় লেখা (প্রজেক্টর/বড় স্ক্রিনের জন্য)</label>
  <p class="hint" id="vhint"></p>
@@ -318,7 +318,8 @@ const ICON='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 9v6h4l5 4V5
 const AR=/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDF9\uFDFB-\uFDFF\uFE70-\uFEFF\u200d]+/g;
 
 /* ---------- speech ---------- */
-const synth = window.speechSynthesis; let voices=[]; let cur=null; let VO=null;
+// Only the built-in male clips speak. The phone's own voice is never used: on many phones it is a woman's voice.
+const synth = null; let voices=[]; let cur=null; let VO=null;
 function loadVoices(){
   if(!synth) return; voices = synth.getVoices();
   fill('#vbn', v=>/^bn/i.test(v.lang), 'bn'); fill('#ven', v=>/^en/i.test(v.lang), 'en');
@@ -354,7 +355,7 @@ function speak(text, lang, el){
   const id=++qid; cur=el||null; if(cur) cur.classList.add('speaking');
   const done=()=>{ if(id!==qid) return; if(cur) cur.classList.remove('speaking'); cur=null; };
   const tts=t=>{ const u=new SpeechSynthesisUtterance(t); u.lang = voice?voice.lang:(lang==='bn'?'bn-BD':'en-US'); if(voice) u.voice=voice; u.rate=S.rate; u.onend=u.onerror=next; synth.speak(u); };
-  const fail=it=>{ if(id!==qid||it.x) return; it.x=1; if(synth) tts(it.t); else next(); };
+  const fail=it=>{ if(id!==qid||it.x) return; it.x=1; if(synth) return tts(it.t); if(!q.some(x=>!x.x)) toast('কণ্ঠ শোনা যাচ্ছে না। ইন্টারনেট সংযোগ দেখুন।'); next(); };
   let i=0; const next=()=>{ if(id!==qid) return; if(i>=q.length) return done(); const it=q[i++];
     if(it.f){ player.src='audio/'+it.f; player.playbackRate=Math.max(.5,Math.min(2,S.rate/0.9)); player.onended=next; player.onerror=()=>fail(it);
       const pr=player.play(); if(pr&&pr.catch) pr.catch(()=>fail(it)); }
@@ -378,6 +379,17 @@ function textOf(el, lang){
 }
 function sayEl(el, lang){ speak(textOf(el, lang||S.lang), lang||S.lang, el); }
 
+/* cells with only Arabic in them (letters, harakat, words; not whole surahs): [element, text]. The teacher records these. */
+const akey=s=>(s.match(AR)||[]).join(' ');
+function arCells(root){ const bn=/[\u0980-\u09ff]/, out=[], got=new Set(), tw=document.createTreeWalker(root,4);
+  while(tw.nextNode()){ const n=tw.currentNode; let e=n.parentElement; if(!n.data.match(AR)||e.closest('svg,.sar,.ar,.enq')) continue;
+    let own=true; for(let y=e;y&&y!==root;y=y.parentElement) if(y.matches('[data-say],.bnq,.tip')&&bn.test(clean(textOf(y,'bn'),'bn'))){ own=false; break; } if(!own) continue;
+    while(e.parentElement!==root&&!bn.test(e.parentElement.textContent)&&!e.matches('td,.cell,.e,[data-say],p,li')) e=e.parentElement;
+    if(!got.has(e)){ got.add(e); out.push([e,akey(e.textContent)]); } }
+  return out; }
+function sayAr(f,el){ stop(); const id=++qid; cur=el; el.classList.add('speaking'); const done=()=>{ if(id!==qid) return; el.classList.remove('speaking'); cur=null; };
+  player.src='audio/'+f; player.playbackRate=1; player.onended=player.onerror=done; const pr=player.play(); if(pr&&pr.catch) pr.catch(done); }
+
 /* make lesson content speakable */
 function wire(root){
   root.querySelectorAll('.qa').forEach(q=>{
@@ -388,14 +400,16 @@ function wire(root){
   root.querySelectorAll('.tip').forEach(t=>t.lastElementChild.insertAdjacentHTML('beforeend', `<div class="sayrow"><button class="say" data-l="bn">${ICON} বাংলা</button><button class="say en" data-l="en">${ICON} English</button></div>`));
   const sel = '.cart, .card, li, table.t tr:not(:first-child), .grid .cell, .exm .e, .body p, .sl, .sbox .sh';
   root.querySelectorAll(sel).forEach(el=>{ if(el.closest('.qa,.tip')) return; if(!el.textContent.replace(AR,'').trim()) return; el.setAttribute('data-say',''); el.tabIndex=0; });
+  if(VO&&VO.ar) arCells(root).forEach(([el,k])=>{ if(VO.ar[k]){ el.dataset.ar=VO.ar[k]; el.tabIndex=0; el.style.cursor='pointer'; } });
 }
 app.addEventListener('click', e=>{
   const b = e.target.closest('.say');
   if(b){ e.stopPropagation(); const box = b.closest('.bnq,.enq,.tip'); sayEl(box, b.dataset.l); return; }
+  const a = e.target.closest('[data-ar]'); if(a && !(S.lang==='en' && a.matches('[data-say]'))){ sayAr(a.dataset.ar,a); return; }
   const s = e.target.closest('[data-say]'); if(s){ sayEl(s); }
   const c = e.target.closest('[data-open]'); if(c){ location.hash = c.dataset.open; }
 });
-app.addEventListener('keydown', e=>{ if((e.key==='Enter'||e.key===' ') && e.target.matches('[data-say]')){ e.preventDefault(); sayEl(e.target); } });
+app.addEventListener('keydown', e=>{ if((e.key==='Enter'||e.key===' ') && e.target.matches('[data-say]')){ e.preventDefault(); sayEl(e.target); } else if(e.key==='Enter' && e.target.matches('[data-ar]')) sayAr(e.target.dataset.ar,e.target); });
 
 /* ---------- views ---------- */
 function home(){

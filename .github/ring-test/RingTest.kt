@@ -25,7 +25,12 @@ class RingTest {
 
     @Test fun ringing() {
         val am = ctx.getSystemService(AudioManager::class.java)
+        sh("cmd notification allow_dnd com.tqii.liveclass"); Thread.sleep(500)
         am.ringerMode = AudioManager.RINGER_MODE_NORMAL
+        val tones = android.media.RingtoneManager(ctx).apply { setType(android.media.RingtoneManager.TYPE_RINGTONE) }
+        val n = try { tones.cursor.count } catch (e: Exception) { -1 }
+        Log.i("RingTest", "phone has $n ringtones, set: ${sh("settings get system ringtone").trim()}")
+        if (n > 0) { sh("settings put system ringtone ${tones.getRingtoneUri(0)}"); Thread.sleep(500) }
         assertFalse("app is not open", App.foreground)
         call("a"); Thread.sleep(4000); report("a rings")
         assertTrue("sound", sounding()); assertTrue("service", service()); assertTrue("note", notes() > 0)

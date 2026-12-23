@@ -38,7 +38,8 @@ jobs:
           script: |
             adb install -r -g android/app/build/outputs/apk/live/debug/app-live-debug.apk
             adb install -r -g android/app/build/outputs/apk/androidTest/live/debug/app-live-debug-androidTest.apk
+            sleep 30
             adb logcat -c
             adb shell am instrument -w com.tqii.liveclass.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
-            adb logcat -d -s RingTest Ringer RingService Diag AndroidRuntime Push | tail -120
+            adb logcat -d -s RingTest Ringer RingService Diag AndroidRuntime Push MediaPlayer | tail -150
             grep -q "^OK (" result.txt

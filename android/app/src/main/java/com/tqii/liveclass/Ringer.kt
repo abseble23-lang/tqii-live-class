@@ -8,6 +8,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.Ringtone
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
@@ -36,6 +37,7 @@ object Ringer {
     @Volatile var callId: String? = null
         private set
     private var player: MediaPlayer? = null
+    private var ringtone: Ringtone? = null
     private var focus: AudioFocusRequest? = null
     private var vibrator: Vibrator? = null
     private var timeout: Runnable? = null
@@ -65,37 +67,50 @@ object Ringer {
     /** Stops the sound only; the call can still be answered (volume key, like any phone call). */
     fun mute(ctx: Context) { val app = ctx.applicationContext; worker.post { quiet(app) } }
 
+    /** The phone's ringtone; if it cannot be opened or none is set, a plain bell of the app, so a call is always heard. */
     private fun play(ctx: Context) {
-        val tones = listOf<() -> Uri?>(
-            { Settings.System.DEFAULT_RINGTONE_URI },
-            { RingtoneManager.getActualDefaultRingtoneUri(ctx, RingtoneManager.TYPE_RINGTONE) },
-            { RingtoneManager.getValidRingtoneUri(ctx) },
-            { Settings.System.DEFAULT_ALARM_ALERT_URI },
-            { Settings.System.DEFAULT_NOTIFICATION_URI }
-        )
-        for (tone in tones) {
-            val mp = MediaPlayer()
-            try {
-                val uri = tone()
-                if (uri == null) { mp.release(); continue }
-                mp.setAudioAttributes(attrs)
-                mp.setDataSource(ctx, uri)
-                mp.isLooping = true
-                mp.setWakeMode(ctx, PowerManager.PARTIAL_WAKE_LOCK)
-                mp.prepare()
-                val f = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attrs).build()
-                ctx.getSystemService(AudioManager::class.java).requestAudioFocus(f)
-                focus = f
-                mp.start()
-                player = mp
-                Diag.log("ringtone playing")
-                return
-            } catch (e: Exception) {
-                Log.w("Ringer", "tone", e)
-                mp.release()
-            }
+        val f = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attrs).build()
+        ctx.getSystemService(AudioManager::class.java).requestAudioFocus(f)
+        focus = f
+        val chosen = try { RingtoneManager.getActualDefaultRingtoneUri(ctx, RingtoneManager.TYPE_RINGTONE) } catch (_: Exception) { null }
+        val how = when {
+            chosen != null && open(ctx, Settings.System.DEFAULT_RINGTONE_URI) -> "phone"
+            chosen != null && open(ctx, chosen) -> "phone file"
+            chosen != null && bySystem(ctx, chosen) -> "phone system"
+            else -> { open(ctx, Uri.parse("android.resource://${ctx.packageName}/${R.raw.ring}")); "own bell" }
         }
-        Diag.log("no ringtone could be played")
+        Diag.log("ringtone: $how")
+    }
+
+    private fun open(ctx: Context, uri: Uri): Boolean {
+        val mp = MediaPlayer()
+        return try {
+            mp.setAudioAttributes(attrs)
+            mp.setDataSource(ctx, uri)
+            mp.isLooping = true
+            mp.setWakeMode(ctx, PowerManager.PARTIAL_WAKE_LOCK)
+            mp.prepare()
+            mp.start()
+            player = mp
+            true
+        } catch (e: Exception) {
+            Log.w("Ringer", "open: ${e.message}")
+            mp.release()
+            false
+        }
+    }
+
+    /** Some phones let only the system itself read the ringtone file. */
+    private fun bySystem(ctx: Context, uri: Uri): Boolean {
+        if (Build.VERSION.SDK_INT < 28) return false
+        return try {
+            val r = RingtoneManager.getRingtone(ctx, uri) ?: return false
+            r.audioAttributes = attrs
+            r.isLooping = true
+            r.play()
+            Thread.sleep(300)
+            if (r.isPlaying) { ringtone = r; true } else { r.stop(); false }
+        } catch (e: Exception) { Log.w("Ringer", "system: ${e.message}"); false }
     }
 
     @Suppress("DEPRECATION")
@@ -108,6 +123,7 @@ object Ringer {
 
     private fun quiet(ctx: Context) {
         player?.let { p -> try { p.stop() } catch (_: Exception) {}; p.release() }; player = null
+        try { ringtone?.stop() } catch (_: Exception) {}; ringtone = null
         focus?.let { ctx.getSystemService(AudioManager::class.java).abandonAudioFocusRequest(it) }; focus = null
         try { vibrator?.cancel() } catch (_: Exception) {}; vibrator = null
     }

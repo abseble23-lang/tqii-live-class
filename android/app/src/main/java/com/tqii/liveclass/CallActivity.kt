@@ -362,6 +362,22 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
                     PillAction(if (m.speakerOn.value) Icons.Rounded.VolumeUp else Icons.Rounded.Hearing,
                         L.t("speaker"), on = m.speakerOn.value) { m.toggleSpeaker() }
                 }
+                if (m.canClean.value) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Navy3).clickable { m.toggleNoise() }.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.GraphicEq, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(tr("আশেপাশের শব্দ কমান", "Reduce background noise"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text(tr("ফ্যান ও গাড়ির মতো একটানা শব্দ কম যাবে", "Less fan and traffic noise"), color = Color(0xB8FFFFFF), fontSize = 12.sp)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(m.noiseOff.value, { m.toggleNoise() }, colors = SwitchDefaults.colors(checkedTrackColor = Blue, checkedThumbColor = Color.White, uncheckedTrackColor = Navy2))
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 Text(L.t("background"), color = Color(0xCCFFFFFF), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))

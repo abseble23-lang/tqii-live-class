@@ -25,6 +25,7 @@ import org.webrtc.DataChannel
 import org.webrtc.DefaultVideoDecoderFactory
 import org.webrtc.DefaultVideoEncoderFactory
 import org.webrtc.EglBase
+import org.webrtc.ExternalAudioProcessingFactory
 import org.webrtc.IceCandidate
 import org.webrtc.MediaConstraints
 import org.webrtc.MediaStream
@@ -91,6 +92,9 @@ class CallManager(
     val connected = mutableStateOf(false)
     val ended = mutableStateOf(false)
     val unread = mutableStateOf(0)
+    /** the noise around me is being taken out */
+    val noiseOff = mutableStateOf(false)
+    val canClean = mutableStateOf(false)
     val bg = mutableStateOf(BG_OPTIONS[0])
     var chatOpen = false
 
@@ -98,6 +102,9 @@ class CallManager(
     val egl: EglBase = EglBase.create()
     private lateinit var factory: PeerConnectionFactory
     private var audioSource: AudioSource? = null
+    private var adm: JavaAudioDeviceModule? = null
+    private var cleaner: VoiceCleaner? = null
+    private var processing: ExternalAudioProcessingFactory? = null
     private var audioTrack: AudioTrack? = null
     private var camCapturer: CameraVideoCapturer? = null
     private var camHelper: SurfaceTextureHelper? = null
@@ -130,19 +137,25 @@ class CallManager(
         PeerConnectionFactory.initialize(
             PeerConnectionFactory.InitializationOptions.builder(ctx.applicationContext).createInitializationOptions()
         )
+        // The voice cleaner replaces the phone's own noise filter; without it everything stays as it was.
+        cleaner = VoiceCleaner.create { scope.launch { noiseOff.value = false; canClean.value = false; adm?.setNoiseSuppressorEnabled(true); Diag.log("voice cleaner: other sound format") } }
+        val clean = cleaner
+        canClean.value = clean != null
+        noiseOff.value = clean != null
+        val sound = JavaAudioDeviceModule.builder(ctx)
+            .setUseHardwareAcousticEchoCanceler(true)
+            .setUseHardwareNoiseSuppressor(clean == null)
+            .createAudioDeviceModule()
+        adm = sound
         factory = PeerConnectionFactory.builder()
             .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
-            .setAudioDeviceModule(
-                JavaAudioDeviceModule.builder(ctx)
-                    .setUseHardwareAcousticEchoCanceler(true)
-                    .setUseHardwareNoiseSuppressor(true)
-                    .createAudioDeviceModule()
-            )
+            .setAudioDeviceModule(sound)
+            .apply { if (clean != null) setAudioProcessingFactory(ExternalAudioProcessingFactory().also { it.setCapturePostProcessing(clean); processing = it }) }
             .createPeerConnectionFactory()
 
         // audio
-        audioSource = factory.createAudioSource(MediaConstraints())
+        audioSource = factory.createAudioSource(MediaConstraints().apply { if (clean != null) mandatory.add(MediaConstraints.KeyValuePair("googNoiseSuppression", "false")) })
         audioTrack = factory.createAudioTrack("audio0", audioSource)
         setupAudioRouting()
 
@@ -223,6 +236,14 @@ class CallManager(
         micOn.value = !micOn.value
         audioTrack?.setEnabled(micOn.value)
         sendState()
+    }
+
+    /** Fan, traffic and room noise out of my voice, or my voice as the phone gives it. */
+    fun toggleNoise() {
+        val c = cleaner ?: return
+        noiseOff.value = !noiseOff.value
+        c.on = noiseOff.value
+        adm?.setNoiseSuppressorEnabled(!noiseOff.value)
     }
 
     fun toggleCam() {
@@ -596,6 +617,10 @@ class CallManager(
         audioSource?.dispose(); audioSource = null
         bgProcessor.release()
         if (::factory.isInitialized) factory.dispose()
+        Diag.log("voice cleaned: ${cleaner?.cleaned ?: -1}")
+        try { processing?.destroy() } catch (_: Exception) {}
+        processing = null; adm = null
+        cleaner?.release(); cleaner = null
         egl.release()
         audioManager.mode = AudioManager.MODE_NORMAL
         if (Build.VERSION.SDK_INT >= 31) audioManager.clearCommunicationDevice()

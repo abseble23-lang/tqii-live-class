@@ -55,7 +55,7 @@ class VoiceTest {
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(ctx).createInitializationOptions())
         val wav = ins.context.assets.open("noisy.raw").readBytes(); val pcm = ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
         val total = pcm.limit() / 480
-        repeat(2) { round ->
+        repeat(4) { round ->
             var unable = false
             val cleaner = VoiceCleaner.create { unable = true }
             assertNotNull("library loads", cleaner); cleaner!!
@@ -89,11 +89,11 @@ class VoiceTest {
             val ans = sdp { b.createAnswer(it, MediaConstraints()) }!!; sdp { b.setLocalDescription(it, ans) }; sdp { a.setRemoteDescription(it, ans) }
             fun heard(ms: Long): Pair<Double, Double> { Thread.sleep(1500); levels.clear(); Thread.sleep(ms); val l = levels.sorted(); return if (l.isEmpty()) 0.0 to 0.0 else l[(l.size * .1).toInt()] to l[(l.size * .8).toInt()] }
             Thread.sleep(2000)
-            val on = heard(9000); cleaner.on = false; val off = heard(9000); cleaner.on = true
+            val on = heard(5000); cleaner.on = false; val off = heard(5000); cleaner.on = true
             say("round $round sizes $sizes"); say("round $round cleaned ${cleaner.cleaned} pieces; heard on: quiet %.1f voice %.1f | off: quiet %.1f voice %.1f".format(on.first, on.second, off.first, off.second))
             assertFalse(unable); assertTrue(cleaner.cleaned > 500)
             assertTrue("noise goes down", on.first < off.first - 12); assertTrue("voice stays", on.second > off.second - 3)
-            a.dispose(); b.dispose(); track.dispose(); src.dispose(); f.dispose(); apf.destroy(); cleaner.release()
+            a.dispose(); b.dispose(); track.dispose(); src.dispose(); f.dispose(); cleaner.release(); say("round $round closed")
         }
     }
 
@@ -104,7 +104,7 @@ class VoiceTest {
             Thread.sleep(3000)
             val ui = ins.uiAutomation; val l = mutableListOf<android.view.accessibility.AccessibilityNodeInfo>()
             fun all(n: android.view.accessibility.AccessibilityNodeInfo?) { if (n == null) return; l += n; for (i in 0 until n.childCount) all(n.getChild(i)) }
-            fun tap(t: String) { l.clear(); all(ui.rootInActiveWindow); say("texts ${l.mapNotNull { it.text }}"); val r = android.graphics.Rect(); l.first { it.text?.toString() == t || it.contentDescription?.toString() == t }.getBoundsInScreen(r); android.os.ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand("input tap ${r.centerX()} ${r.centerY()}")).readBytes(); Thread.sleep(1200) }
+            fun tap(t: String) { for (k in 0 until 40) { l.clear(); all(ui.rootInActiveWindow); if (l.any { it.text?.toString() == t || it.contentDescription?.toString() == t }) break; Thread.sleep(500) }; say("texts ${l.mapNotNull { it.text }}"); val r = android.graphics.Rect(); l.first { it.text?.toString() == t || it.contentDescription?.toString() == t }.getBoundsInScreen(r); android.os.ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand("input tap ${r.centerX()} ${r.centerY()}")).readBytes(); Thread.sleep(1200) }
             tap(L.t("more"))
             val p = ui.takeScreenshot(); val q = Bitmap.createScaledBitmap(p.copy(Bitmap.Config.ARGB_8888, false), 540, 540 * p.height / p.width, true)
             val o = java.io.ByteArrayOutputStream(); q.compress(Bitmap.CompressFormat.JPEG, 70, o)

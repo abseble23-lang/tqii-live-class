@@ -104,7 +104,6 @@ class CallManager(
     private var audioSource: AudioSource? = null
     private var adm: JavaAudioDeviceModule? = null
     private var cleaner: VoiceCleaner? = null
-    private var processing: ExternalAudioProcessingFactory? = null
     private var audioTrack: AudioTrack? = null
     private var camCapturer: CameraVideoCapturer? = null
     private var camHelper: SurfaceTextureHelper? = null
@@ -151,7 +150,7 @@ class CallManager(
             .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
             .setAudioDeviceModule(sound)
-            .apply { if (clean != null) setAudioProcessingFactory(ExternalAudioProcessingFactory().also { it.setCapturePostProcessing(clean); processing = it }) }
+            .apply { if (clean != null) setAudioProcessingFactory(ExternalAudioProcessingFactory().also { it.setCapturePostProcessing(clean) }) }
             .createPeerConnectionFactory()
 
         // audio
@@ -618,8 +617,8 @@ class CallManager(
         bgProcessor.release()
         if (::factory.isInitialized) factory.dispose()
         Diag.log("voice cleaned: ${cleaner?.cleaned ?: -1}")
-        try { processing?.destroy() } catch (_: Exception) {}
-        processing = null; adm = null
+        // ExternalAudioProcessingFactory.destroy() crashes inside the library once the factory is gone; what it holds is tiny.
+        adm = null
         cleaner?.release(); cleaner = null
         egl.release()
         audioManager.mode = AudioManager.MODE_NORMAL

@@ -39,9 +39,9 @@ jobs:
           sed -i 's/listOf("arm64-v8a", "armeabi-v7a")/listOf("x86_64")/; s/^        minSdk = 26/        minSdk = 26\n        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"/' android/app/build.gradle.kts
           echo 'dependencies { androidTestImplementation("androidx.test:runner:1.6.2"); androidTestImplementation("androidx.test:core:1.6.1"); androidTestImplementation("androidx.test.ext:junit:1.2.1"); debugImplementation("androidx.compose.ui:ui-test-manifest") }' >> android/app/build.gradle.kts
           mkdir -p android/app/src/androidTest/java/com/tqii/liveclass android/app/src/androidTest/assets && cp .github/voice-test/VoiceTest.kt android/app/src/androidTest/java/com/tqii/liveclass/
-          cd web-qaida/audio && for i in 0010 0011 0012 0013 0014 0015 0016 0017; do echo "file '$PWD/en$i.ogg'"; done > /tmp/l.txt
-          ffmpeg -v error -f concat -safe 0 -i /tmp/l.txt -af "aresample=48000,volume=0.8,apad=pad_dur=3" -t 9 -ac 1 /tmp/v.wav
-          ffmpeg -v error -i /tmp/v.wav -f lavfi -i "anoisesrc=c=pink:r=48000:a=0.12:d=9" -filter_complex "[0][1]amix=inputs=2:normalize=0:duration=first" -ac 1 -f s16le $GITHUB_WORKSPACE/android/app/src/androidTest/assets/noisy.raw
+          cd web-qaida/audio && for i in 0010 0011; do echo "file '$PWD/en$i.ogg'"; done > /tmp/l.txt
+          ffmpeg -v error -f concat -safe 0 -i /tmp/l.txt -af "aresample=48000,volume=0.8,apad=pad_dur=3" -t 5 -ac 1 /tmp/v.wav
+          ffmpeg -v error -i /tmp/v.wav -f lavfi -i "anoisesrc=c=pink:r=48000:a=0.12:d=5" -filter_complex "[0][1]amix=inputs=2:normalize=0:duration=first" -ac 1 -f s16le $GITHUB_WORKSPACE/android/app/src/androidTest/assets/noisy.raw
       - name: Build
         working-directory: android
         run: gradle assembleLiveDebug assembleLiveDebugAndroidTest

@@ -133,6 +133,10 @@ class CallManager(
     private val metas = HashMap<String, JSONObject>()
     private val made = HashMap<String, Long>()
     private val relayed = HashSet<String>()
+    private val audioSenders = HashMap<String, RtpSender>()
+    /** when the microphone last gave sound (silence counts too) */
+    @Volatile internal var heardAt = 0L
+    private var micWatch: Job? = null
     private val away = HashMap<String, Job>()
     private val byes = HashSet<String>()                           // said goodbye, but may stay in the list a moment longer
     private val sid = java.util.UUID.randomUUID().toString().take(8)
@@ -162,6 +166,7 @@ class CallManager(
         val sound = JavaAudioDeviceModule.builder(ctx)
             .setUseHardwareAcousticEchoCanceler(true)
             .setUseHardwareNoiseSuppressor(clean == null)
+            .setSamplesReadyCallback { heardAt = SystemClock.elapsedRealtime() }
             .createAudioDeviceModule()
         adm = sound
         factory = PeerConnectionFactory.builder()
@@ -194,6 +199,7 @@ class CallManager(
                 this@CallManager
             ).also { it.connect() }
             watchNetwork()
+            watchMic()
             heartbeatJob = scope.launch {
                 while (true) {
                     try {
@@ -205,6 +211,23 @@ class CallManager(
                 }
             }
         }
+    }
+
+    /** A phone can fail to open its microphone, and then nobody hears this person. Open it again when no sound comes from it. */
+    private fun watchMic() {
+        micWatch = scope.launch {
+            while (true) {
+                delay(4000)
+                if (peers.values.none { it.conn.value == "connected" }) { heardAt = SystemClock.elapsedRealtime(); continue }
+                if (SystemClock.elapsedRealtime() - heardAt > 4000) { Diag.log("microphone silent, opening again"); openMicAgain() }
+            }
+        }
+    }
+
+    internal suspend fun openMicAgain() {
+        audioSenders.values.toList().forEach { try { it.setTrack(null, false) } catch (_: Exception) {} }
+        delay(300)
+        audioSenders.values.toList().forEach { try { it.setTrack(audioTrack, false) } catch (_: Exception) {} }
     }
 
     /** Wi-Fi to mobile data or back: the old line is dead, so do not wait for it. */
@@ -546,7 +569,7 @@ class CallManager(
         observer.pc = pc
         pcs[uid] = pc
         peers[uid]?.conn?.value = "connecting"
-        audioTrack?.let { pc.addTrack(it, listOf("s0")) }
+        audioTrack?.let { t -> pc.addTrack(t, listOf("s0"))?.let { audioSenders[uid] = it } }
         val vt = if (sharing.value) screenTrack else localVideo.value
         if (vt != null) pc.addTrack(vt, listOf("s0"))?.let { videoSenders[uid] = it; tune(it, uid) }
         else if (makeOffer) pc.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO, RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY))
@@ -619,7 +642,7 @@ class CallManager(
     }
 
     private fun closePc(uid: String) {
-        videoSenders.remove(uid); faceSenders.remove(uid); relayed.remove(uid)
+        videoSenders.remove(uid); audioSenders.remove(uid); faceSenders.remove(uid); relayed.remove(uid)
         iceReady.remove(uid)
         outIce.remove(uid)
         peers[uid]?.video?.value = null
@@ -682,7 +705,7 @@ class CallManager(
                     PeerConnection.PeerConnectionState.DISCONNECTED -> {
                         p.connected.value = false; p.conn.value = "connecting"
                         val mine = pc
-                        delay(4000)
+                        delay(2500)
                         if (pcs[uid] === mine && mine?.connectionState() != PeerConnection.PeerConnectionState.CONNECTED) onPeerFailed(uid)
                     }
                     else -> {}
@@ -710,7 +733,7 @@ class CallManager(
 
     fun leave() {
         Diag.log("leave")
-        heartbeatJob?.cancel()
+        heartbeatJob?.cancel(); micWatch?.cancel()
         val id = callId
         val ringingByMe = callStatus.value == "ringing"
         CoroutineScope(Dispatchers.IO).launch {
@@ -721,7 +744,7 @@ class CallManager(
         peers.keys.forEach { signal(it, "bye") {} }
         netWatch?.let { try { (ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it) } catch (_: Exception) {} }; netWatch = null
         channel?.close(); channel = null
-        away.values.forEach { it.cancel() }; away.clear(); faceSenders.clear()
+        away.values.forEach { it.cancel() }; away.clear(); faceSenders.clear(); audioSenders.clear()
         watchdogs.values.forEach { it.cancel() }; watchdogs.clear()
         pcs.keys.toList().forEach { uid -> videoSenders.remove(uid); pcs.remove(uid)?.let { try { it.dispose() } catch (_: Exception) {} } }
         peers.clear()

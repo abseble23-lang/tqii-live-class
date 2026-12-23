@@ -19,6 +19,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.log10
+import kotlinx.coroutines.launch
 
 @RunWith(AndroidJUnit4::class)
 class VoiceTest {
@@ -161,6 +162,9 @@ class VoiceTest {
         say("$tag share: screen and face there after ${until("share", 8000) { near(seeT.y, 210) && near(face.y, 60) && s.peers[teacher]!!.sharing.value }} ms")
         ui { t.stopShare() }
         say("$tag share off: face back large after ${until("share off", 8000) { near(seeT.y, 60) && !s.peers[teacher]!!.sharing.value }} ms")
+        // the microphone is opened again
+        val off = LongArray(1); ui { kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { t.openMicAgain(); off[0] = android.os.SystemClock.elapsedRealtime() } }
+        until("mic", 5000) { off[0] > 0 && t.heardAt > off[0] + 400 }; val was = android.os.SystemClock.elapsedRealtime(); Thread.sleep(500); assertTrue("microphone goes on", t.heardAt > was); say("$tag microphone opened again")
         // the picture itself breaks
         val pcs = CallManager::class.java.getDeclaredField("pcs").let { it.isAccessible = true; it.get(s) as HashMap<*, *> }
         ui { (pcs[teacher] as PeerConnection).close() }; Thread.sleep(700); seeS.y = -1; Thread.sleep(300); val still = seeS.y

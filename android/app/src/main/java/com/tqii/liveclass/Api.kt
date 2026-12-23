@@ -48,7 +48,7 @@ data class CallInfo(
 
 data class ChatMsg(
     val id: Long, val teacherId: String, val studentId: String, val senderId: String, val body: String?,
-    val filePath: String?, val fileName: String?, val fileMime: String?, val fileSize: Long, val createdAt: Long
+    val filePath: String?, val fileName: String?, val fileMime: String?, val fileSize: Long, val createdAt: Long, val tag: String? = null, val seen: Int = -1
 )
 
 data class StudentRow(
@@ -100,11 +100,12 @@ object Api {
     }
 
     fun clearSession() {
+        Site.clear()
         accessToken = null; refreshToken = null; userId = null; me = null; expiresAt = 0
         prefs.edit().clear().apply()
     }
 
-    private suspend fun raw(method: String, url: String, body: String?, auth: Boolean, prefer: String? = null): String =
+    internal suspend fun raw(method: String, url: String, body: String?, auth: Boolean, prefer: String? = null): String =
         withContext(Dispatchers.IO) {
             val b = Request.Builder().url(url).header("apikey", Config.SUPABASE_KEY)
             if (auth && accessToken != null) b.header("Authorization", "Bearer $accessToken")
@@ -176,7 +177,7 @@ object Api {
         accessToken!!
     }
 
-    private suspend fun rest(method: String, path: String, body: String? = null, prefer: String? = null): String {
+    internal suspend fun rest(method: String, path: String, body: String? = null, prefer: String? = null): String {
         token()
         return try {
             raw(method, "${Config.SUPABASE_URL}/rest/v1/$path", body, true, prefer)
@@ -185,7 +186,7 @@ object Api {
         }
     }
 
-    private suspend fun rpc(fn: String, args: JSONObject = JSONObject()): String = rest("POST", "rpc/$fn", args.toString())
+    internal suspend fun rpc(fn: String, args: JSONObject = JSONObject()): String = rest("POST", "rpc/$fn", args.toString())
 
     private suspend fun fn(name: String, body: JSONObject): JSONObject {
         token()
@@ -204,7 +205,6 @@ object Api {
     }
 
     // ---------- helpers ----------
-    private fun JSONObject.str(k: String): String? = if (has(k) && !isNull(k)) optString(k).takeIf { it.isNotBlank() } else null
     private fun JSONObject.list(k: String): List<String> = optJSONArray(k)?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
 
     // ---------- identity & contacts ----------
@@ -276,9 +276,14 @@ object Api {
 
     /** Uploads bytes to the chat storage bucket. Returns the stored path. */
     suspend fun uploadFile(teacherId: String, studentId: String, name: String, mime: String, bytes: ByteArray): String {
+        return upload("$teacherId/$studentId", name, mime, bytes)
+    }
+
+    /** Puts a file into one folder of the chat storage and returns its path. */
+    suspend fun upload(folder: String, name: String, mime: String, bytes: ByteArray): String {
         token()
         val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_").takeLast(80).ifBlank { "file" }
-        val path = "$teacherId/$studentId/${java.util.UUID.randomUUID()}-$safe"
+        val path = "$folder/${java.util.UUID.randomUUID()}-$safe"
         withContext(Dispatchers.IO) {
             val req = Request.Builder().url("${Config.SUPABASE_URL}/storage/v1/object/live-files/$path")
                 .header("apikey", Config.SUPABASE_KEY).header("Authorization", "Bearer $accessToken")

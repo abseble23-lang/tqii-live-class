@@ -31,7 +31,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -69,6 +69,11 @@ class PanelState {
     var offline by mutableStateOf(false)
     var canGoBack by mutableStateOf(false)
     var pendingFiles: ValueCallback<Array<Uri>>? = null
+
+    var start = Panel.URL
+
+    /** Opens one page of the panel ("" = its first page). */
+    fun go(path: String) { offline = false; start = Panel.URL + path; web?.loadUrl(start) }
 
     fun reload() { offline = false; web?.reload() }
     fun openOutside(ctx: Context) { web?.url?.let { openExternal(ctx, Uri.parse(it)) } }
@@ -178,7 +183,7 @@ private fun buildPanelWebView(ctx: Context, st: PanelState): WebView {
         }
     }
 
-    wv.loadUrl(Panel.URL)
+    wv.loadUrl(st.start)
     return wv
 }
 
@@ -213,7 +218,7 @@ fun AdminPanelWeb(st: PanelState) {
 
     BackHandler(enabled = st.canGoBack) { st.web?.goBack() }
 
-    Box(Modifier.fillMaxSize().background(Ivory)) {
+    Box(Modifier.fillMaxSize().background(Mist)) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { c ->
@@ -226,24 +231,22 @@ fun AdminPanelWeb(st: PanelState) {
             LinearProgressIndicator(
                 progress = { st.progress / 100f },
                 modifier = Modifier.fillMaxWidth().height(3.dp).align(Alignment.TopCenter),
-                color = Gold, trackColor = GoldSoft
+                color = Blue, trackColor = BlueSoft
             )
         }
         if (st.offline) {
             Column(
-                Modifier.fillMaxSize().background(Ivory).padding(28.dp),
+                Modifier.fillMaxSize().background(Mist).padding(28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Icon(Icons.Filled.CloudOff, null, tint = GoldDeep, modifier = Modifier.size(56.dp))
+                Icon(Icons.Rounded.CloudOff, null, tint = BlueDeep, modifier = Modifier.size(56.dp))
                 Spacer(Modifier.height(12.dp))
                 Text(L.t("panelOffline"), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Ink, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(6.dp))
                 Text(L.t("panelOfflineHint"), fontSize = 14.sp, color = Muted, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(16.dp))
-                Button(onClick = { st.reload() }, colors = ButtonDefaults.buttonColors(containerColor = Night, contentColor = Ivory)) {
-                    Text(L.t("tryAgain"))
-                }
+                MainButton(L.t("tryAgain")) { st.reload() }
             }
         }
     }

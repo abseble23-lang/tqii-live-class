@@ -34,6 +34,7 @@ class App : Application() {
             override fun onActivityDestroyed(a: android.app.Activity) {}
         })
         Api.init(this)
+        Site.init(this)
         L.init(this)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(Config.CALL_CHANNEL, "Live class", NotificationManager.IMPORTANCE_LOW))
@@ -49,8 +50,17 @@ class App : Application() {
         }
         nm.createNotificationChannel(ring)
         nm.createNotificationChannel(NotificationChannel(Config.MSG_CHANNEL, "Chat messages", NotificationManager.IMPORTANCE_HIGH))
-        if (!BuildConfig.IS_ADMIN) Push.init(this)
+        Push.init(this)
     }
+}
+
+/** Text in the chosen language, written where it is used. */
+fun tr(bn: String, en: String): String = if (L.lang == "bn") bn else en
+
+/** A number in Bangla or English digits. */
+fun num(n: Any?): String {
+    val s = when (n) { null -> "—"; is Double -> if (n == Math.floor(n)) n.toLong().toString() else String.format(java.util.Locale.US, "%.1f", n); else -> n.toString() }
+    return if (L.lang == "bn") s.map { c -> if (c in '0'..'9') "০১২৩৪৫৬৭৮৯"[c - '0'] else c }.joinToString("") else s
 }
 
 /** Simple bilingual strings (Bangla / English). */

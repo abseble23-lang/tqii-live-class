@@ -15,7 +15,7 @@ object Config {
     const val TEACHER_DOMAIN = "teachers.talimulquraninstitute.vercel.app"
     const val STUDENT_DOMAIN = "students.talimulquraninstitute.vercel.app"
     const val CALL_CHANNEL = "live_call"
-    const val RING_CHANNEL = "incoming_call_v1"
+    const val RING_CHANNEL = "incoming_call_v2"
     const val MSG_CHANNEL = "chat_messages"
 }
 
@@ -39,16 +39,13 @@ class App : Application() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(Config.CALL_CHANNEL, "Live class", NotificationManager.IMPORTANCE_LOW))
         val ring = NotificationChannel(Config.RING_CHANNEL, "Incoming calls", NotificationManager.IMPORTANCE_HIGH).apply {
-            setSound(
-                android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE),
-                android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
-            )
-            enableVibration(true)
-            vibrationPattern = longArrayOf(0, 800, 600, 800, 600)
+            // Ringer plays the phone's ringtone and vibrates
+            setSound(null, null)
+            enableVibration(false)
             lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
         }
         nm.createNotificationChannel(ring)
+        nm.deleteNotificationChannel("incoming_call_v1")
         nm.createNotificationChannel(NotificationChannel(Config.MSG_CHANNEL, "Chat messages", NotificationManager.IMPORTANCE_HIGH))
         Push.init(this)
     }

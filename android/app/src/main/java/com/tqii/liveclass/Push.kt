@@ -5,7 +5,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.media.RingtoneManager
 import android.os.Build
 import android.util.Log
 import com.google.firebase.FirebaseApp
@@ -31,6 +30,10 @@ object Push {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var ready = false
     private val shown = mutableSetOf<String>()
+
+    /** Id and notification of the call that rings now, shared with [RingService]. */
+    @Volatile var ringing: Pair<Int, Notification>? = null
+        private set
 
     fun init(ctx: Context) {
         try {
@@ -103,21 +106,32 @@ object Push {
             .setContentIntent(full)
             .setOngoing(true)
             .setAutoCancel(false)
-            .setTimeoutAfter(50_000)
+            .setTimeoutAfter(Ringer.RING_MS + 5_000)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .addAction(Notification.Action.Builder(null, L.t("decline"), decline).build())
             .addAction(Notification.Action.Builder(null, L.t("accept"), accept).build())
             .build()
-        n.flags = n.flags or Notification.FLAG_INSISTENT // keep ringing until answered/cancelled
-        try { ctx.getSystemService(NotificationManager::class.java).notify(ringId(c.callId), n) } catch (e: SecurityException) { Log.w("Push", "notify", e) }
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        try { nm.notify(ringId(c.callId), n) } catch (e: SecurityException) { Log.w("Push", "notify", e) }
+        // without notifications nothing would show the call while the app is closed, so nothing rings either
+        if (nm.areNotificationsEnabled() || App.foreground) {
+            ringing = ringId(c.callId) to n
+            Ringer.start(ctx, c.callId)
+            RingService.start(ctx)
+        }
         // if the app is in front, open the call screen right away too
         if (App.foreground) try { ctx.startActivity(intent("show")) } catch (_: Exception) {}
     }
 
-    fun cancelRing(ctx: Context, callId: String) {
+    fun cancelRing(ctx: Context, callId: String, closeScreen: Boolean = true) {
+        Ringer.stop(ctx, callId)
         ctx.getSystemService(NotificationManager::class.java).cancel(ringId(callId))
-        IncomingCallActivity.closeFor(callId)
+        if (closeScreen) IncomingCallActivity.closeFor(callId)
     }
+
+    /** Shown for a moment only when a call ended before the phone could ring. */
+    fun quietNote(ctx: Context): Notification = Notification.Builder(ctx, Config.CALL_CHANNEL)
+        .setSmallIcon(android.R.drawable.sym_call_incoming).setContentTitle(L.t("app")).build()
 
     fun showMessage(ctx: Context, data: Map<String, String>) {
         val open = PendingIntent.getActivity(
@@ -158,9 +172,6 @@ object Push {
 
     fun canFullScreen(ctx: Context): Boolean =
         Build.VERSION.SDK_INT < 34 || ctx.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
-
-    @Suppress("unused")
-    val ringtoneUri get() = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
 }
 
 /** Receives pushes from Firebase (works even when the app is closed). */

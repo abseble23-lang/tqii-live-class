@@ -27,14 +27,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-
-
-
-import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -67,38 +64,49 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
+
+/** One opened page above the tabs. */
+data class Go(val kind: String, val id: String = "", val sub: String = "")
 
 class MainActivity : ComponentActivity() {
-    var openChat by mutableStateOf<Pair<String, String>?>(null)
+    /** Place asked for by a notification: "class:<teacher>:<student>", "office:<person>", "group:<id>", "alerts", "meet:<call>". */
+    var open by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(Color.Black.toArgb()),
-            navigationBarStyle = SystemBarStyle.light(Ivory.toArgb(), Ivory.toArgb())
+            statusBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb()),
+            navigationBarStyle = SystemBarStyle.light(Mist.toArgb(), Mist.toArgb())
         )
         super.onCreate(savedInstanceState)
-        readChatIntent(intent)
+        readOpen(intent)
         setContent { AppTheme { Root() } }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        readChatIntent(intent)
+        readOpen(intent)
     }
 
-    private fun readChatIntent(i: Intent?) {
+    private fun readOpen(i: Intent?) {
         val t = i?.getStringExtra("chatTeacher"); val s = i?.getStringExtra("chatStudent")
-        if (t != null && s != null) openChat = t to s
+        if (t != null && s != null) open = "class:$t:$s"
+        i?.getStringExtra("open")?.let { open = it }
     }
 
-    /** Opens the call screen for an existing call id. */
-    fun openCall(callId: String, teacherId: String, studentId: String, title: String, outgoing: Boolean) {
-        startActivity(
-            Intent(this, CallActivity::class.java)
-                .putExtra("callId", callId).putExtra("teacherId", teacherId).putExtra("studentId", studentId)
-                .putExtra("title", title).putExtra("outgoing", outgoing)
-        )
-    }
+    /** Opens the call screen for an existing class call. */
+    fun openCall(callId: String, teacherId: String, studentId: String, title: String, outgoing: Boolean) =
+        startActivity(CallActivity.intent(this, callId, teacherId, studentId, title, outgoing))
+
+    /** Opens a call with the main admin (or, for the main admin, with anyone). */
+    fun openOffice(callId: String, title: String, camera: Boolean, outgoing: Boolean = true, meet: Boolean = false) =
+        startActivity(CallActivity.intent(this, callId, null, null, title, outgoing, office = true, meet = meet, camera = camera))
 }
 
 @Composable
@@ -113,24 +121,24 @@ fun UpdateDialog() {
     AlertDialog(
         onDismissRequest = { if (progress < 0) update = null },
         containerColor = Color.White,
-        icon = { Logo(56.dp, light = false) },
+        icon = { Logo(56.dp) },
         title = { Text(L.t("updateTitle"), fontWeight = FontWeight.Bold) },
         text = {
             Column {
                 Text(L.t("updateMsg"), color = Muted)
-                Text(u.name, color = GoldDeep, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                Text(u.name, color = BlueDeep, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                 if (progress >= 0) {
                     Spacer(Modifier.height(14.dp))
-                    LinearProgressIndicator(progress = { progress / 100f }, color = Gold, trackColor = GoldSoft, modifier = Modifier.fillMaxWidth())
+                    LinearProgressIndicator(progress = { progress / 100f }, color = Blue, trackColor = BlueSoft, modifier = Modifier.fillMaxWidth())
                     Text("${L.t("downloading")} $progress%", fontSize = 12.sp, color = Muted, modifier = Modifier.padding(top = 4.dp))
                 }
                 if (msg.isNotEmpty()) Text(msg, color = LiveRed, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
             }
         },
         confirmButton = {
-            GoldButton(L.t("updateNow"), Modifier.width(150.dp), enabled = progress < 0) {
+            MainButton(L.t("updateNow"), Modifier.width(150.dp), enabled = progress < 0) {
                 msg = ""
-                if (!Updater.ensureInstallPermission(ctx)) { msg = L.t("allowInstall"); return@GoldButton }
+                if (!Updater.ensureInstallPermission(ctx)) { msg = L.t("allowInstall"); return@MainButton }
                 progress = 0
                 scope.launch {
                     try {
@@ -148,27 +156,27 @@ fun UpdateDialog() {
 @Composable
 fun Root() {
     UpdateDialog()
-    val act = LocalContext.current as MainActivity
     var loggedIn by remember { mutableStateOf(Api.loggedIn) }
     if (!loggedIn) { LoginScreen(admin = BuildConfig.IS_ADMIN) { loggedIn = true }; return }
-    if (BuildConfig.IS_ADMIN) AdminRoot(onLogout = { loggedIn = false })
-    else HomeScreen(onLogout = { loggedIn = false }, openChatFor = act.openChat, onChatOpened = { act.openChat = null })
+    if (BuildConfig.IS_ADMIN) AdminRoot(onLogout = { loggedIn = false }) else LiveRoot(onLogout = { loggedIn = false })
 }
 
 @Composable
 fun LangSwitch(dark: Boolean = false) {
+    val shape = RoundedCornerShape(12.dp)
     Row(
-        Modifier.clip(RoundedCornerShape(10.dp)).background(if (dark) Color(0x22FFFFFF) else Color.White)
-            .border(1.dp, if (dark) Color(0x33F0C66B) else Line, RoundedCornerShape(10.dp))
+        Modifier.clip(shape).background(if (dark) Color(0x26FFFFFF) else Color(0xFFE1E9FB))
+            .border(1.dp, if (dark) Color(0x40FFFFFF) else Color(0xFFCBDAF8), shape).padding(3.dp)
     ) {
         listOf("bn" to "বাংলা", "en" to "EN").forEach { (k, label) ->
             val on = L.lang == k
-            Text(
-                label,
-                Modifier.clickable { L.set(k) }.background(if (on) Gold else Color.Transparent)
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                color = if (on) Night else if (dark) Ivory else Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
-            )
+            Box(
+                Modifier.clip(RoundedCornerShape(9.dp)).clickable { L.set(k) }
+                    .then(if (!on) Modifier else if (dark) Modifier.background(Color.White) else Modifier.background(BlueGradient))
+                    .padding(horizontal = 9.dp, vertical = 6.dp), contentAlignment = Alignment.Center
+            ) {
+                Text(label, color = if (on) (if (dark) BlueDeep else Color.White) else if (dark) Color.White else Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, fontFamily = Head, maxLines = 1)
+            }
         }
     }
 }
@@ -206,28 +214,29 @@ fun LoginScreen(admin: Boolean, onDone: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Ivory)) {
+    Column(Modifier.fillMaxSize().background(Mist)) {
         Box(
             Modifier.fillMaxWidth().weight(0.9f).clip(RoundedCornerShape(bottomStart = 36.dp, bottomEnd = 36.dp))
-                .background(NightGradient).statusBarsPadding()
+                .background(HeaderGradient)
         ) {
-            Row(Modifier.align(Alignment.TopEnd).padding(14.dp)) { LangSwitch(dark = true) }
+            Watermark(0.09f)
+            Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(14.dp)) { LangSwitch(dark = true) }
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                Logo(150.dp)
+                Logo(116.dp)
                 Spacer(Modifier.height(10.dp))
-                Text(if (admin) "TQII Admin" else L.t("app"), color = Ivory, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text(if (admin) L.t("adminTagline") else L.t("tagline"), color = GoldLight, fontSize = 13.sp)
+                Title(if (admin) "TQII Admin" else L.t("app"), size = 24.sp, color = Color.White)
+                Text(if (admin) L.t("adminTagline") else L.t("tagline"), color = Sky, fontSize = 13.sp)
             }
         }
         Column(
-            Modifier.fillMaxWidth().weight(1.1f).imePadding().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 22.dp)
+            Modifier.fillMaxWidth().weight(1.2f).imePadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 22.dp)
         ) {
-            Text(L.t("welcomeBack"), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink)
+            Title(L.t("welcomeBack"), size = 23.sp)
             Text(L.t("loginHint"), fontSize = 13.sp, color = Muted)
             Spacer(Modifier.height(18.dp))
             OutlinedTextField(
                 user, { user = it.trim() }, label = { Text(if (admin) L.t("loginIdAdmin") else L.t("loginId")) }, singleLine = true,
-                leadingIcon = { Icon(if (admin) Icons.Filled.Person else Icons.Filled.Phone, null, tint = GoldDeep) },
+                leadingIcon = { Icon(if (admin) Icons.Rounded.Person else Icons.Rounded.Phone, null, tint = BlueDeep) },
                 placeholder = { Text("01XXXXXXXXX") },
                 keyboardOptions = KeyboardOptions(keyboardType = if (admin) KeyboardType.Email else KeyboardType.Phone, imeAction = ImeAction.Next),
                 shape = RoundedCornerShape(14.dp), colors = fieldColors(),
@@ -236,10 +245,10 @@ fun LoginScreen(admin: Boolean, onDone: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 pass, { pass = it }, label = { Text(L.t("password")) }, singleLine = true,
-                leadingIcon = { Icon(Icons.Filled.Lock, null, tint = GoldDeep) },
+                leadingIcon = { Icon(Icons.Rounded.Lock, null, tint = BlueDeep) },
                 trailingIcon = {
                     IconButton(onClick = { showPass = !showPass }) {
-                        Icon(if (showPass) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, null, tint = Muted)
+                        Icon(if (showPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, null, tint = Muted)
                     }
                 },
                 visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
@@ -247,18 +256,12 @@ fun LoginScreen(admin: Boolean, onDone: () -> Unit) {
                 shape = RoundedCornerShape(14.dp), colors = fieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
-            if (err.isNotEmpty()) Text(err, color = LiveRed, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+            if (err.isNotEmpty()) Note(err, Tone.BAD, Modifier.padding(top = 12.dp))
             Spacer(Modifier.height(20.dp))
-            GoldButton(L.t("login"), Modifier.fillMaxWidth(), loading = busy) { submit() }
+            MainButton(L.t("login"), Modifier.fillMaxWidth(), loading = busy) { submit() }
         }
     }
 }
-
-@Composable
-fun fieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = Gold, unfocusedBorderColor = Line, focusedLabelColor = GoldDeep,
-    cursorColor = GoldDeep, focusedContainerColor = Color.White, unfocusedContainerColor = Color.White
-)
 
 // ---------------- helpers ----------------
 fun fmtTime(ms: Long): String {
@@ -281,496 +284,131 @@ fun todayKey(): String {
     return DAY_KEYS[c.get(Calendar.DAY_OF_WEEK) - 1]
 }
 
-/** "22:00" → "10:00 PM" */
-fun time12(t: String?): String {
-    if (t == null) return ""
-    return try {
-        val d = SimpleDateFormat("HH:mm", Locale.US).parse(t)!!
-        SimpleDateFormat("h:mm a", if (L.lang == "bn") Locale("bn", "BD") else Locale.ENGLISH).format(d)
-    } catch (_: Exception) { t }
+private fun period(h: Int) = when {
+    h < 4 -> "রাত"; h < 6 -> "ভোর"; h < 12 -> "সকাল"; h < 15 -> "দুপুর"; h < 18 -> "বিকাল"; h < 20 -> "সন্ধ্যা"; else -> "রাত"
 }
 
-// ---------------- Home ----------------
+/** "20:30" → "রাত ৮:৩০" / "8:30 PM", as on the website. */
+fun time12(t: String?): String {
+    val p = t?.split(":")?.mapNotNull { it.toIntOrNull() } ?: return ""
+    if (p.size < 2) return t
+    val h = if (p[0] % 12 == 0) 12 else p[0] % 12
+    val clock = "%d:%02d".format(Locale.US, h, p[1])
+    return if (L.lang == "bn") "${period(p[0])} ${num(clock)}" else "$clock ${if (p[0] < 12) "AM" else "PM"}"
+}
+
+/** Runs [onTick] when the app comes back to the front, and every [every] ms while it is in front. */
 @Composable
-fun HomeScreen(onLogout: () -> Unit, openChatFor: Pair<String, String>?, onChatOpened: () -> Unit) {
-    val act = LocalContext.current as MainActivity
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var me by remember { mutableStateOf(Api.me) }
-    var contacts by remember { mutableStateOf<List<Contact>>(emptyList()) }
-    var calls by remember { mutableStateOf<List<CallInfo>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf("") }
+fun WhileOpen(every: Long, onTick: suspend () -> Unit) {
+    val owner = LocalLifecycleOwner.current
     var tick by remember { mutableIntStateOf(0) }
-    var tab by remember { mutableIntStateOf(0) }
-    var chat by remember { mutableStateOf<Contact?>(null) }
-    var calling by remember { mutableStateOf<String?>(null) }
-
-    suspend fun load() {
-        try {
-            me = Api.loadMe()
-            if (me == null || me?.active == false) { Api.logout(); onLogout(); return }
-            contacts = Api.contacts()
-            calls = Api.recentCalls(40)
-            error = ""
-        } catch (e: ApiException) {
-            if (!Api.loggedIn) { onLogout(); return }
-            error = L.t("netError")
-        } catch (e: Exception) {
-            error = L.t("netError")
-        }
-        loading = false
+    DisposableEffect(owner) {
+        val obs = LifecycleEventObserver { _, ev -> if (ev == Lifecycle.Event.ON_RESUME) tick++ }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
     }
+    LaunchedEffect(tick) { while (true) { if (App.foreground) onTick(); delay(every) } }
+}
 
-    // permissions needed for ringing
-    val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    LaunchedEffect(Unit) {
-        Push.register()
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-            notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
-    }
-
-    // incoming calls while the app is open (also arrive by push)
+/** Live line of this person: ringing calls, new messages, posts and alerts, while the app is open. */
+@Composable
+fun Inbox(onCall: (type: String, record: JSONObject) -> Unit) {
+    val ctx = LocalContext.current.applicationContext
+    val latest by rememberUpdatedState(onCall)
     DisposableEffect(Api.userId) {
         val ch = RtChannel("live-inbox:${Api.userId}", null, listOf(PgListen("live_calls")), object : RtChannel.Listener {
-            override fun onChange(table: String, type: String, record: JSONObject) {
-                tick++
-                if (type == "INSERT" && record.optString("status") == "ringing" && record.optString("caller_id") != Api.userId) {
-                    val c = contacts.firstOrNull { it.teacherId == record.optString("teacher_id") && it.studentId == record.optString("student_id") }
-                    val m = Api.me
-                    if (m?.teacherId == record.optString("teacher_id") || m?.studentId == record.optString("student_id")) {
-                        Push.showIncoming(ctx.applicationContext, IncomingCall(
-                            record.optString("id"), record.optString("teacher_id"), record.optString("student_id"),
-                            c?.teacherName ?: "", c?.teacherName ?: "", c?.studentName ?: ""))
-                    }
+            override fun onChange(table: String, type: String, record: JSONObject) { Live.calls++; latest(type, record) }
+            override fun onBroadcast(event: String, payload: JSONObject) {
+                when (event) {
+                    "office_call" -> Push.showIncoming(ctx, IncomingCall(payload.optString("call_id"), "", "", payload.optString("name"), "", "", office = true))
+                    "office_call_end" -> { Push.cancelRing(ctx, payload.optString("call_id")); Live.office++ }
+                    "office_message" -> Live.office++
+                    "group_post" -> Live.group++
+                    "class_alert" -> Live.alerts++
+                    "meet_joined" -> Live.calls++
                 }
             }
         })
         ch.connect()
         onDispose { ch.close() }
     }
+}
 
-    val owner = LocalLifecycleOwner.current
-    DisposableEffect(owner) {
-        val obs = LifecycleEventObserver { _, ev -> if (ev == Lifecycle.Event.ON_RESUME) tick++ }
-        owner.lifecycle.addObserver(obs)
-        onDispose { owner.lifecycle.removeObserver(obs) }
+/** Asks once for notifications and offers the lock-screen permission, both needed for calls to ring. */
+@Composable
+fun RingPermissions() {
+    val ctx = LocalContext.current
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(Unit) {
+        Push.register()
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            ask.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
-    LaunchedEffect(tick) { load() }
-    LaunchedEffect(Unit) { while (true) { delay(20_000); load() } }
+}
 
-    // opened from a chat notification
-    LaunchedEffect(openChatFor, contacts) {
-        val o = openChatFor ?: return@LaunchedEffect
-        contacts.firstOrNull { it.teacherId == o.first && it.studentId == o.second }?.let { chat = it; onChatOpened() }
+@Composable
+fun FullScreenBanner() {
+    val ctx = LocalContext.current
+    if (Push.canFullScreen(ctx)) return
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Tone.WAIT.bg).clickable {
+            if (Build.VERSION.SDK_INT >= 34) ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${ctx.packageName}")))
+        }.padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Rounded.NotificationsActive, null, tint = Tone.WAIT.fg); Spacer(Modifier.width(10.dp))
+        Text(L.t("allowFullScreen"), color = Ink, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(8.dp))
+        Text(L.t("settingsBtn"), color = Tone.WAIT.fg, fontWeight = FontWeight.Bold, fontSize = 13.sp)
     }
+}
 
-    chat?.let { c ->
-        BackHandler { chat = null }
-        ChatScreen(c) { chat = null }
-        return
-    }
-
-    fun startCall(c: Contact) {
-        if (calling != null) return
-        calling = c.studentId
-        scope.launch {
-            try {
-                val id = Api.startCall(c.teacherId, c.studentId)
-                val other = if (me?.studentId == c.studentId) c.teacherName else c.studentName
-                act.openCall(id, c.teacherId, c.studentId, other, outgoing = true)
-            } catch (e: Exception) { error = L.t("netError") }
-            calling = null
+/** The tabs with their bottom bar, and pages that slide in above them. Each tab keeps its scroll place. */
+@Composable
+fun Shell(page: Go?, tab: String, items: List<NavItem>, center: Int, onTab: (String) -> Unit, onBack: () -> Unit,
+          home: String, pageContent: @Composable (Go) -> Unit, tabContent: @Composable (String) -> Unit) {
+    val keep = rememberSaveableStateHolder()
+    BackHandler(enabled = page == null && tab != home) { onTab(home) }
+    AnimatedContent(
+        page, Modifier.fillMaxSize().background(Mist), label = "page",
+        transitionSpec = {
+            val dir = if (targetState != null) 1 else -1
+            (fadeIn(tween(200)) + slideInHorizontally(tween(220)) { it / 8 * dir }) togetherWith fadeOut(tween(110))
+        }
+    ) { p ->
+        if (p != null) {
+            BackHandler(enabled = p == page, onBack = onBack)
+            pageContent(p)
+        } else Column(Modifier.fillMaxSize().background(Mist)) {
+            Box(Modifier.weight(1f).fillMaxWidth()) { keep.SaveableStateProvider(tab) { tabContent(tab) } }
+            if (items.size > 1) BottomBar(items, tab, center, onTab)
         }
     }
+}
 
-    val m = me
-    val activeCalls = calls.filter { it.status == "active" || it.status == "ringing" }
-    Column(Modifier.fillMaxSize().background(Ivory)) {
-        BrandHeader(
-            title = L.t("hello") + (m?.let { ", " + it.name.split(" ").take(2).joinToString(" ") } ?: ""),
-            subtitle = when { m?.isTeacher == true -> L.t("teacher"); m?.isStudent == true -> L.t("student"); else -> L.t("admins") }
-        ) {
-            LangSwitch(dark = true)
-            IconButton(onClick = { scope.launch { Api.logout(); onLogout() } }) { Icon(Icons.AutoMirrored.Filled.Logout, L.t("logout"), tint = Ivory) }
-        }
-        // tabs
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip(if (m?.isStudent == true) L.t("myTeacher") else L.t("myStudents"), tab == 0) { tab = 0 }
-            Chip(L.t("calls"), tab == 1) { tab = 1 }
-        }
-        if (!Push.canFullScreen(ctx)) {
-            PermissionBanner(L.t("allowFullScreen")) {
-                if (Build.VERSION.SDK_INT >= 34) ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${ctx.packageName}")))
-            }
-        }
+/** A page: blue header and a scrolling list. */
+@Composable
+fun Page(title: String, subtitle: String? = null, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = { Logo(38.dp) },
+         content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+    Column(Modifier.fillMaxSize().background(Mist).imePadding()) {
+        BrandHeader(title, subtitle, onBack = onBack, actions = actions)
         LazyColumn(
-            Modifier.fillMaxSize().navigationBarsPadding(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (error.isNotEmpty()) item { Text(error, color = LiveRed) }
-            if (loading) item { Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Gold) } }
-            else if (tab == 0) {
-                if (contacts.isEmpty()) item {
-                    AppCard(Modifier.fillMaxWidth()) {
-                        Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Logo(70.dp, light = false); Spacer(Modifier.height(8.dp))
-                            Text(L.t("notLinked"), color = Muted, textAlign = TextAlign.Center)
-                        }
-                    }
-                }
-                // today's classes first
-                val today = todayKey()
-                val sorted = contacts.sortedWith(compareBy({ today !in it.classDays }, { it.classTime ?: "99" }))
-                items(sorted, key = { it.teacherId + it.studentId }) { c ->
-                    val active = activeCalls.firstOrNull { it.teacherId == c.teacherId && it.studentId == c.studentId }
-                    ContactCard(
-                        c, me = m, today = today in c.classDays, activeCall = active, busy = calling == c.studentId,
-                        onCall = {
-                            if (active != null) act.openCall(active.id, c.teacherId, c.studentId,
-                                if (m?.studentId == c.studentId) c.teacherName else c.studentName, outgoing = false)
-                            else startCall(c)
-                        },
-                        onChat = { chat = c }
-                    )
-                }
-            } else {
-                if (calls.isEmpty()) item { Text(L.t("none"), color = Muted, modifier = Modifier.padding(20.dp)) }
-                items(calls, key = { it.id }) { CallRow(it, m) }
-            }
-        }
+            Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp), content = content
+        )
     }
 }
 
 @Composable
-fun PermissionBanner(text: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(14.dp)).background(GoldSoft)
-            .clickable(onClick = onClick).padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(Icons.Filled.NotificationsActive, null, tint = GoldDeep); Spacer(Modifier.width(10.dp))
-        Text(text, color = Ink, fontSize = 13.sp, modifier = Modifier.weight(1f))
-        Text(L.t("settingsBtn"), color = GoldDeep, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-    }
-}
+fun StatusPill(status: String) = Pill(
+    L.t(if (status == "active") "live" else status),
+    when (status) { "live", "active", "ringing", "missed", "declined" -> Tone.BAD; else -> Tone.INFO }
+)
 
 @Composable
-fun ContactCard(c: Contact, me: Me?, today: Boolean, activeCall: CallInfo?, busy: Boolean, onCall: () -> Unit, onChat: () -> Unit) {
-    val iAmStudent = me?.studentId == c.studentId
-    val title = if (iAmStudent) c.teacherName else c.studentName
-    val live = activeCall != null
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = if (live) Night else Color.White),
-        border = androidx.compose.foundation.BorderStroke(1.dp, if (live || today) Gold else Line)
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                InitialAvatar(title, 48.dp, dark = !live)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = if (live) Ivory else Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (me?.canJoinAny == true && me.teacherId != c.teacherId && !iAmStudent)
-                        Text("${L.t("teacherLabel")}: ${c.teacherName}", color = if (live) Color(0xAAFFFFFF) else Muted, fontSize = 12.sp, maxLines = 1)
-                    else if (iAmStudent) Text(L.t("teacherLabel"), color = if (live) Color(0xAAFFFFFF) else Muted, fontSize = 12.sp)
-                }
-                when {
-                    live -> StatusPill("live")
-                    today -> Text(L.t("todayAt"), color = GoldDeep, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).background(GoldSoft).padding(horizontal = 9.dp, vertical = 4.dp))
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            val sub = if (live) Color(0xCCFFFFFF) else Muted
-            if (c.classTime != null) InfoRow(Icons.Filled.Schedule, time12(c.classTime), sub)
-            if (c.classDays.isNotEmpty()) InfoRow(Icons.Filled.CalendarMonth, daysLabel(c.classDays), sub)
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                GoldButton(if (live) L.t("joinNow") else L.t("call"), Modifier.weight(1f).height(48.dp), loading = busy, onClick = onCall)
-                Box(
-                    Modifier.height(48.dp).clip(RoundedCornerShape(14.dp))
-                        .border(1.dp, if (live) Color(0x55F0C66B) else Line, RoundedCornerShape(14.dp))
-                        .clickable(onClick = onChat).padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.AutoMirrored.Filled.Chat, null, tint = if (live) GoldLight else GoldDeep, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(L.t("chat"), color = if (live) Ivory else Ink, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun CallRow(c: CallInfo, me: Me?) {
-    val mine = c.callerId == Api.userId
-    val other = if (me?.studentId == c.studentId) c.teacherName else c.studentName
-    val (icon, color, label) = when (c.status) {
-        "missed", "declined" -> Triple(Icons.Filled.CallMissed, LiveRed, L.t(if (c.status == "missed") "missed" else "declined"))
-        "active", "ringing" -> Triple(Icons.Filled.Videocam, LiveRed, L.t("live"))
-        else -> Triple(if (mine) Icons.Filled.CallMade else Icons.Filled.CallReceived, Success,
-            if (c.status == "cancelled") L.t("cancelled") else "${maxOf(c.teacherMinutes, c.studentMinutes)} ${L.t("minutesShort")}")
-    }
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White).border(1.dp, Line, RoundedCornerShape(16.dp)).padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        InitialAvatar(other, 42.dp, dark = true)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(other, fontWeight = FontWeight.SemiBold, color = Ink, maxLines = 1)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, null, tint = color, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp))
-                Text("$label · ${fmtTime(c.createdAt)}", fontSize = 12.sp, color = Muted)
-            }
-        }
-        if (c.reported) Icon(Icons.Filled.TaskAlt, L.t("reported"), tint = Success, modifier = Modifier.size(18.dp))
-    }
-}
-
-@Composable
-fun StatTile(label: String, n: Int, color: Color, modifier: Modifier = Modifier) {
-    Column(
-        modifier.clip(RoundedCornerShape(16.dp)).background(Color.White).border(1.dp, Line, RoundedCornerShape(16.dp)).padding(14.dp)
-    ) {
-        Text("$n", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = color)
-        Text(label, fontSize = 12.sp, color = Muted)
-    }
-}
-
-@Composable
-fun StatusPill(status: String) {
-    val (bg, fg) = when (status) {
-        "live", "active", "ringing" -> Color(0xFFFDE4E4) to LiveRed
-        "scheduled" -> GoldSoft to GoldDeep
-        else -> Color(0xFFEFECE6) to Muted
-    }
-    Row(
-        Modifier.clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 10.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (status == "live" || status == "active") { Box(Modifier.size(7.dp).clip(CircleShape).background(LiveRed)); Spacer(Modifier.width(5.dp)) }
-        Text(L.t(if (status == "active") "live" else status), color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-@Composable
-fun InfoRow(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, color: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
-        Icon(icon, null, tint = Gold, modifier = Modifier.size(15.dp))
-        Spacer(Modifier.width(6.dp))
+fun Line2(icon: ImageVector, text: String, color: Color = Muted, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = Blue, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(5.dp))
         Text(text, color = color, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
-}
-
-// ---------------- Chat (teacher ↔ student, with files) ----------------
-data class PickedFile(val name: String, val mime: String, val bytes: ByteArray)
-
-fun readPicked(ctx: Context, uri: Uri): PickedFile? {
-    val cr = ctx.contentResolver
-    var name = "file"; var size = -1L
-    cr.query(uri, null, null, null, null)?.use { c ->
-        if (c.moveToFirst()) {
-            val ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME); val si = c.getColumnIndex(OpenableColumns.SIZE)
-            if (ni >= 0) name = c.getString(ni) ?: name
-            if (si >= 0) size = c.getLong(si)
-        }
-    }
-    if (size > 25L * 1024 * 1024) return null
-    val bytes = cr.openInputStream(uri)?.use { it.readBytes() } ?: return null
-    if (bytes.size > 25 * 1024 * 1024) return null
-    return PickedFile(name, cr.getType(uri) ?: "application/octet-stream", bytes)
-}
-
-@Composable
-fun ChatScreen(c: Contact, onBack: () -> Unit) {
-    val ctx = LocalContext.current
-    val messages = remember { mutableStateListOf<ChatMsg>() }
-    val scope = rememberCoroutineScope()
-    var uploading by remember { mutableStateOf(false) }
-    var err by remember { mutableStateOf("") }
-    val me = Api.me
-    val title = if (me?.studentId == c.studentId) c.teacherName else c.studentName
-    val names = buildMap {
-        c.teacherProfile?.let { put(it, c.teacherName) }
-        c.studentProfile?.let { put(it, c.studentName) }
-    }
-
-    suspend fun reload() {
-        try { Api.messages(c.teacherId, c.studentId).forEach { m -> if (messages.none { it.id == m.id }) messages.add(m) }; messages.sortBy { it.id } } catch (_: Exception) {}
-    }
-
-    DisposableEffect(c.teacherId, c.studentId) {
-        val ch = RtChannel("live-chat:${c.teacherId}:${c.studentId}", null,
-            listOf(PgListen("live_messages", "INSERT", "teacher_id=eq.${c.teacherId}")), object : RtChannel.Listener {
-                override fun onChange(table: String, type: String, record: JSONObject) {
-                    if (record.optString("student_id") != c.studentId) return
-                    val m = try { Api.parseMsg(record) } catch (_: Exception) { return }
-                    if (messages.none { it.id == m.id }) messages.add(m)
-                }
-            })
-        ch.connect()
-        onDispose { ch.close() }
-    }
-    LaunchedEffect(c.teacherId, c.studentId) { reload() }
-
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        uploading = true; err = ""
-        scope.launch {
-            try {
-                val f = withContext(Dispatchers.IO) { readPicked(ctx, uri) }
-                if (f == null) { err = L.t("fileTooBig") } else {
-                    val path = Api.uploadFile(c.teacherId, c.studentId, f.name, f.mime, f.bytes)
-                    Api.sendMessage(c.teacherId, c.studentId, null, path, f.name, f.mime, f.bytes.size.toLong())
-                    reload()
-                }
-            } catch (e: Exception) { err = L.t("netError") }
-            uploading = false
-        }
-    }
-
-    Column(Modifier.fillMaxSize().background(Ivory)) {
-        Box(Modifier.fillMaxWidth().background(NightGradient).statusBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Ivory) }
-                InitialAvatar(title, 38.dp)
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(title, color = Ivory, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text(L.t("chat"), color = GoldLight, fontSize = 12.sp)
-                }
-                Logo(34.dp); Spacer(Modifier.width(10.dp))
-            }
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp).background(GoldGradient))
-        }
-        if (err.isNotEmpty()) Text(err, color = LiveRed, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-        ChatPanel(
-            messages, names, dark = false, modifier = Modifier.weight(1f).imePadding().navigationBarsPadding(),
-            uploading = uploading, onAttach = { picker.launch("*/*") }
-        ) { text ->
-            scope.launch {
-                try { Api.sendMessage(c.teacherId, c.studentId, text); reload() } catch (_: Exception) { err = L.t("netError") }
-            }
-        }
-    }
-}
-
-/** Shared chat list + input, used in the chat screen and inside the call. */
-@Composable
-fun ChatPanel(
-    messages: List<ChatMsg>, names: Map<String, String>, dark: Boolean, modifier: Modifier = Modifier,
-    readOnly: Boolean = false, uploading: Boolean = false, onAttach: (() -> Unit)? = null, onSend: (String) -> Unit
-) {
-    var text by remember { mutableStateOf("") }
-    val listState = rememberLazyListState()
-    LaunchedEffect(messages.size) { if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1) }
-    val myId = Api.userId
-    Column(modifier) {
-        if (messages.isEmpty()) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text(L.t("noMessages"), color = if (dark) Color(0x99FFFFFF) else Muted)
-            }
-        } else {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(messages, key = { it.id }) { m ->
-                    val mine = m.senderId == myId
-                    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-                        if (!mine) Text(names[m.senderId] ?: L.t("admins"), fontSize = 12.sp, color = if (dark) GoldLight else GoldDeep, fontWeight = FontWeight.SemiBold)
-                        val shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = if (mine) 16.dp else 4.dp, bottomEnd = if (mine) 4.dp else 16.dp)
-                        Column(
-                            Modifier.widthIn(max = 290.dp).clip(shape)
-                                .background(if (mine) Night else if (dark) Night3 else Color.White)
-                                .then(if (!mine && !dark) Modifier.border(1.dp, Line, shape) else Modifier)
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
-                        ) {
-                            if (m.filePath != null) FileBubble(m, light = mine || dark)
-                            m.body?.let { Text(it, color = if (mine || dark) Ivory else Ink, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 2.dp)) }
-                        }
-                        Text(SimpleDateFormat("h:mm a", Locale.ENGLISH).format(Date(m.createdAt)), fontSize = 10.sp, color = if (dark) Color(0x88FFFFFF) else Muted)
-                    }
-                }
-            }
-        }
-        if (!readOnly) Row(
-            Modifier.fillMaxWidth().background(if (dark) Night2 else Color.White).padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (onAttach != null) {
-                Box(
-                    Modifier.size(46.dp).clip(CircleShape).background(if (dark) Night3 else GoldSoft).clickable(enabled = !uploading, onClick = onAttach),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (uploading) CircularProgressIndicator(Modifier.size(20.dp), color = Gold, strokeWidth = 2.dp)
-                    else Icon(Icons.Filled.AttachFile, L.t("attach"), tint = if (dark) GoldLight else GoldDeep)
-                }
-                Spacer(Modifier.width(8.dp))
-            }
-            OutlinedTextField(
-                text, { text = it }, placeholder = { Text(if (uploading) L.t("uploading") else L.t("typeMessage")) }, modifier = Modifier.weight(1f), maxLines = 4,
-                colors = if (dark) OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Ivory, unfocusedTextColor = Ivory, focusedBorderColor = Gold, unfocusedBorderColor = Night3, cursorColor = Gold
-                ) else fieldColors(),
-                shape = RoundedCornerShape(22.dp)
-            )
-            Spacer(Modifier.width(8.dp))
-            Box(
-                Modifier.size(48.dp).clip(CircleShape).background(GoldGradient)
-                    .clickable { if (text.isNotBlank()) { onSend(text.trim()); text = "" } },
-                contentAlignment = Alignment.Center
-            ) { Icon(Icons.AutoMirrored.Filled.Send, L.t("send"), tint = Night) }
-        }
-    }
-}
-
-/** A file inside a chat bubble: photo preview or a file card; tap to open. */
-@Composable
-fun FileBubble(m: ChatMsg, light: Boolean) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val isImage = m.fileMime?.startsWith("image/") == true
-    val url by produceState<String?>(null, m.filePath) { value = try { Api.fileUrl(m.filePath!!) } catch (_: Exception) { null } }
-    fun open() {
-        scope.launch {
-            val u = url ?: try { Api.fileUrl(m.filePath!!) } catch (_: Exception) { null } ?: return@launch
-            try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
-        }
-    }
-    if (isImage) {
-        Box(Modifier.padding(bottom = 4.dp).size(220.dp, 180.dp).clip(RoundedCornerShape(12.dp)).background(Night3).clickable { open() }, contentAlignment = Alignment.Center) {
-            if (url != null) AsyncImage(model = url, contentDescription = m.fileName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            else CircularProgressIndicator(Modifier.size(22.dp), color = Gold, strokeWidth = 2.dp)
-        }
-    } else {
-        Row(
-            Modifier.padding(bottom = 4.dp).widthIn(min = 200.dp).clip(RoundedCornerShape(12.dp))
-                .background(if (light) Color(0x22FFFFFF) else GoldSoft).clickable { open() }.padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val icon = when {
-                m.fileMime?.contains("pdf") == true -> Icons.Filled.PictureAsPdf
-                m.fileMime?.startsWith("audio/") == true -> Icons.Filled.Audiotrack
-                m.fileMime?.startsWith("video/") == true -> Icons.Filled.Movie
-                else -> Icons.Filled.Description
-            }
-            Icon(icon, null, tint = if (light) GoldLight else GoldDeep, modifier = Modifier.size(30.dp))
-            Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f)) {
-                Text(m.fileName ?: "file", color = if (light) Ivory else Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(sizeLabel(m.fileSize), color = if (light) Color(0x99FFFFFF) else Muted, fontSize = 11.sp)
-            }
-            Icon(Icons.Filled.Download, L.t("open"), tint = if (light) GoldLight else GoldDeep)
-        }
-    }
-}
-
-fun sizeLabel(b: Long): String = when {
-    b >= 1024 * 1024 -> String.format(Locale.US, "%.1f MB", b / 1048576.0)
-    b >= 1024 -> "${b / 1024} KB"
-    else -> "$b B"
 }

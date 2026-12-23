@@ -13,8 +13,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -41,6 +41,7 @@ class IncomingCallActivity : ComponentActivity() {
     }
 
     private var callId = ""
+    private var office = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,8 +63,9 @@ class IncomingCallActivity : ComponentActivity() {
     private fun handle(i: Intent) {
         callId = i.getStringExtra("callId") ?: return finish()
         current = WeakReference(this)
-        val teacherId = i.getStringExtra("teacherId") ?: return finish()
-        val studentId = i.getStringExtra("studentId") ?: return finish()
+        office = i.getBooleanExtra("office", false)
+        val teacherId = i.getStringExtra("teacherId") ?: if (office) "" else return finish()
+        val studentId = i.getStringExtra("studentId") ?: if (office) "" else return finish()
         val name = i.getStringExtra("name") ?: ""
         when (i.getStringExtra("action")) {
             "accept" -> { accept(teacherId, studentId, name); return }
@@ -71,7 +73,7 @@ class IncomingCallActivity : ComponentActivity() {
         }
         setContent {
             AppTheme {
-                IncomingScreen(name, onAccept = { accept(teacherId, studentId, name) }, onDecline = { decline() })
+                IncomingScreen(name, office && Api.me?.isSuper != true, office, onAccept = { accept(teacherId, studentId, name) }, onDecline = { decline() })
             }
         }
     }
@@ -81,17 +83,17 @@ class IncomingCallActivity : ComponentActivity() {
         // ask the keyguard to unlock so the call screen can show
         if (Build.VERSION.SDK_INT >= 26) getSystemService(KeyguardManager::class.java)?.requestDismissKeyguard(this, null)
         startActivity(
-            Intent(this, CallActivity::class.java)
-                .putExtra("callId", callId).putExtra("teacherId", teacherId).putExtra("studentId", studentId)
-                .putExtra("title", name).putExtra("outgoing", false)
+            // a call with the main admin starts with the camera off; it can be switched on in the call
+            CallActivity.intent(this, callId, teacherId, studentId, name, outgoing = false, office = office, camera = !office)
         )
         finish()
     }
 
     private fun decline() {
         val id = callId
+        val o = office
         Push.cancelRing(this, id)
-        CoroutineScope(Dispatchers.IO).launch { try { Api.rejectCall(id) } catch (_: Exception) {} }
+        CoroutineScope(Dispatchers.IO).launch { try { if (o) Site.leave(id) else Api.rejectCall(id) } catch (_: Exception) {} }
         finish()
     }
 
@@ -102,37 +104,37 @@ class IncomingCallActivity : ComponentActivity() {
 }
 
 @Composable
-fun IncomingScreen(name: String, onAccept: () -> Unit, onDecline: () -> Unit) {
+fun IncomingScreen(name: String, mainAdmin: Boolean, office: Boolean, onAccept: () -> Unit, onDecline: () -> Unit) {
     val pulse = rememberInfiniteTransition(label = "pulse")
     val s by pulse.animateFloat(1f, 1.12f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "s")
     Column(
-        Modifier.fillMaxSize().background(NightGradient).systemBarsPadding().padding(24.dp),
+        Modifier.fillMaxSize().background(DeepGradient).systemBarsPadding().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.height(40.dp))
         Logo(70.dp)
         Spacer(Modifier.height(8.dp))
-        Text(L.t("incomingCall"), color = GoldLight, fontSize = 15.sp)
+        Text(if (office) tr("কল আসছে", "Incoming call") else L.t("incomingCall"), color = Sky, fontSize = 15.sp)
         Spacer(Modifier.weight(1f))
-        Box(Modifier.scale(s).size(140.dp).clip(CircleShape).background(GoldGradient), contentAlignment = Alignment.Center) {
-            Text(name.trim().take(1).uppercase(), color = Night, fontSize = 60.sp, fontWeight = FontWeight.Bold)
+        Box(Modifier.scale(s).size(140.dp).gloss(if (mainAdmin) ToneGold else ToneBlue, 70.dp), contentAlignment = Alignment.Center) {
+            Text(if (mainAdmin) tr("প্র", "A") else name.trim().take(1).uppercase(), color = Color.White, fontSize = 56.sp, fontWeight = FontWeight.Bold, fontFamily = Head)
         }
         Spacer(Modifier.height(20.dp))
-        Text(name, color = Ivory, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Text("TQII Live Class", color = Color(0x99FFFFFF), fontSize = 14.sp)
+        Title(name, size = 26.sp, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(if (office) tr("TQII অফিস", "TQII office") else "TQII Live Class", color = Color(0x99FFFFFF), fontSize = 14.sp)
         Spacer(Modifier.weight(1.2f))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(76.dp).clip(CircleShape).background(LiveRed).clickable(onClick = onDecline), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.CallEnd, null, tint = Color.White, modifier = Modifier.size(34.dp))
+                    Icon(Icons.Rounded.CallEnd, null, tint = Color.White, modifier = Modifier.size(34.dp))
                 }
-                Spacer(Modifier.height(8.dp)); Text(L.t("decline"), color = Ivory)
+                Spacer(Modifier.height(8.dp)); Text(L.t("decline"), color = Mist)
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.scale(s).size(76.dp).clip(CircleShape).background(Success).clickable(onClick = onAccept), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Call, null, tint = Color.White, modifier = Modifier.size(34.dp))
+                    Icon(Icons.Rounded.Call, null, tint = Color.White, modifier = Modifier.size(34.dp))
                 }
-                Spacer(Modifier.height(8.dp)); Text(L.t("accept"), color = Ivory)
+                Spacer(Modifier.height(8.dp)); Text(L.t("accept"), color = Mist)
             }
         }
         Spacer(Modifier.height(40.dp))

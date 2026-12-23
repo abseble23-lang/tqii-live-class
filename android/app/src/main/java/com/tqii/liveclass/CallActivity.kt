@@ -2,6 +2,8 @@ package com.tqii.liveclass
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.os.Build
@@ -22,8 +24,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -46,6 +48,13 @@ import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoTrack
 
 class CallActivity : ComponentActivity() {
+    companion object {
+        fun intent(ctx: Context, callId: String, teacherId: String?, studentId: String?, title: String, outgoing: Boolean,
+                   office: Boolean = false, meet: Boolean = false, camera: Boolean = true): Intent =
+            Intent(ctx, CallActivity::class.java).putExtra("callId", callId).putExtra("teacherId", teacherId).putExtra("studentId", studentId)
+                .putExtra("title", title).putExtra("outgoing", outgoing).putExtra("office", office).putExtra("meet", meet).putExtra("camera", camera)
+    }
+
     private var manager: CallManager? = null
     private var showUi by mutableStateOf(true)
 
@@ -81,12 +90,13 @@ class CallActivity : ComponentActivity() {
 
     private fun begin() {
         val callId = intent.getStringExtra("callId") ?: return finish()
-        val teacherId = intent.getStringExtra("teacherId") ?: return finish()
-        val studentId = intent.getStringExtra("studentId") ?: return finish()
+        val office = intent.getBooleanExtra("office", false)
+        val teacherId = intent.getStringExtra("teacherId") ?: if (office) "" else return finish()
+        val studentId = intent.getStringExtra("studentId") ?: if (office) "" else return finish()
         val title = intent.getStringExtra("title") ?: ""
         Push.cancelRing(this, callId)
         CallService.start(this, title)
-        manager = CallManager(applicationContext, callId, teacherId, studentId).also {
+        manager = CallManager(applicationContext, callId, teacherId, studentId, office, intent.getBooleanExtra("meet", false), intent.getBooleanExtra("camera", true)).also {
             it.callerIsMe = intent.getBooleanExtra("outgoing", false)
             it.start()
         }
@@ -108,7 +118,7 @@ class CallActivity : ComponentActivity() {
                         }
                     },
                     onLeave = { leave() }
-                ) else Box(Modifier.fillMaxSize().background(Night))
+                ) else Box(Modifier.fillMaxSize().background(Navy))
             }
         }
     }
@@ -173,14 +183,14 @@ data class Tile(
 
 @Composable
 fun Avatar(name: String, size: Int) {
-    Box(Modifier.size(size.dp).clip(CircleShape).background(GoldGradient), contentAlignment = Alignment.Center) {
-        Text(name.trim().take(1).uppercase(), color = Night, fontSize = (size * 0.42f).sp, fontWeight = FontWeight.Bold)
+    Box(Modifier.size(size.dp).clip(CircleShape).background(BlueGradient), contentAlignment = Alignment.Center) {
+        Text(name.trim().take(1).uppercase(), color = Color.White, fontSize = (size * 0.42f).sp, fontWeight = FontWeight.Bold, fontFamily = Head)
     }
 }
 
 @Composable
 fun TileView(t: Tile, m: CallManager, modifier: Modifier, overlay: Boolean = false, compact: Boolean = false) {
-    Box(modifier.clip(RoundedCornerShape(if (compact) 12.dp else 16.dp)).background(Night2)) {
+    Box(modifier.clip(RoundedCornerShape(if (compact) 12.dp else 16.dp)).background(Navy2)) {
         val connected = t.local || t.conn == "connected"
         val showVideo = t.track != null && (t.camOn || t.sharing) && connected
         if (showVideo) {
@@ -195,7 +205,7 @@ fun TileView(t: Tile, m: CallManager, modifier: Modifier, overlay: Boolean = fal
                         Text(L.t("connFailed"), color = Color(0xFFFCA5A5), fontSize = 13.sp)
                     } else {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(Modifier.size(14.dp), color = GoldLight, strokeWidth = 2.dp)
+                            CircularProgressIndicator(Modifier.size(14.dp), color = Sky, strokeWidth = 2.dp)
                             Spacer(Modifier.width(8.dp))
                             Text(L.t("connecting"), color = Color(0xCCFFFFFF), fontSize = 13.sp)
                         }
@@ -208,8 +218,8 @@ fun TileView(t: Tile, m: CallManager, modifier: Modifier, overlay: Boolean = fal
                 .padding(horizontal = 7.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (!t.micOn) { Icon(Icons.Filled.MicOff, null, tint = Color(0xFFFCA5A5), modifier = Modifier.size(13.dp)); Spacer(Modifier.width(3.dp)) }
-            if (t.teacher) { Icon(Icons.Filled.School, null, tint = GoldLight, modifier = Modifier.size(13.dp)); Spacer(Modifier.width(3.dp)) }
+            if (!t.micOn) { Icon(Icons.Rounded.MicOff, null, tint = Color(0xFFFCA5A5), modifier = Modifier.size(13.dp)); Spacer(Modifier.width(3.dp)) }
+            if (t.teacher) { Icon(Icons.Rounded.School, null, tint = Sky, modifier = Modifier.size(13.dp)); Spacer(Modifier.width(3.dp)) }
             Text(if (t.local) L.t("you") else t.name, color = Color.White, fontSize = if (compact) 10.sp else 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -240,14 +250,15 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
 
     if (m.ended.value) {
         LaunchedEffect(Unit) { delay(2500); onLeave() }
-        Box(Modifier.fillMaxSize().background(Night), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(Navy), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Filled.CheckCircle, null, tint = GoldLight, modifier = Modifier.size(56.dp))
+                Icon(Icons.Rounded.CheckCircle, null, tint = Sky, modifier = Modifier.size(56.dp))
                 Spacer(Modifier.height(12.dp))
                 Text(
                     when (m.callStatus.value) {
                         "missed" -> L.t("noAnswer"); "declined" -> L.t("declined"); "cancelled" -> L.t("cancelled")
-                        "full" -> L.t("callFull"); else -> L.t("classEnded")
+                        "full" -> L.t("callFull")
+                        else -> if (m.meet) tr("মিটিং শেষ, সব মুছে গেছে", "Meeting ended, everything is deleted") else if (m.office) tr("কল শেষ", "Call ended") else L.t("classEnded")
                     }, color = Color.White, fontSize = 20.sp
                 )
             }
@@ -262,7 +273,7 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
     val sharer = remotes.firstOrNull { it.sharing }
     val elapsed = ElapsedTimer()
 
-    Column(Modifier.fillMaxSize().background(Night).systemBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(DeepGradient).systemBarsPadding()) {
         // header
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Logo(40.dp)
@@ -304,8 +315,8 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
                         ) {
                             Avatar(title, 72)
                             Spacer(Modifier.height(10.dp))
-                            Text(title, color = Ivory, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                            Text(L.t("ringing"), color = GoldLight, fontSize = 14.sp)
+                            Text(title, color = Mist, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Text(L.t("ringing"), color = Sky, fontSize = 14.sp)
                         }
                     }
                 }
@@ -330,12 +341,12 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
             if (m.sharing.value) {
                 Row(
                     Modifier.align(Alignment.TopCenter).padding(top = 8.dp).clip(RoundedCornerShape(10.dp))
-                        .background(Brand).padding(horizontal = 12.dp, vertical = 6.dp),
+                        .background(Blue).padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Filled.ScreenShare, null, tint = Night, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.ScreenShare, null, tint = Color.White, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(L.t("sharingScreen"), color = Night, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(L.t("sharingScreen"), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -344,11 +355,11 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
         if (moreOpen) {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).clip(RoundedCornerShape(16.dp))
-                    .background(Night2).padding(12.dp)
+                    .background(Navy2).padding(12.dp)
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PillAction(Icons.Filled.Cameraswitch, L.t("flip")) { m.flipCamera() }
-                    PillAction(if (m.speakerOn.value) Icons.Filled.VolumeUp else Icons.Filled.Hearing,
+                    PillAction(Icons.Rounded.Cameraswitch, L.t("flip")) { m.flipCamera() }
+                    PillAction(if (m.speakerOn.value) Icons.Rounded.VolumeUp else Icons.Rounded.Hearing,
                         L.t("speaker"), on = m.speakerOn.value) { m.toggleSpeaker() }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -360,18 +371,18 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { m.setBackground(opt) }) {
                             Box(
                                 Modifier.size(68.dp, 50.dp).clip(RoundedCornerShape(10.dp))
-                                    .border(2.dp, if (sel) GoldLight else Color(0x22FFFFFF), RoundedCornerShape(10.dp))
-                                    .background(Night3),
+                                    .border(2.dp, if (sel) Sky else Color(0x22FFFFFF), RoundedCornerShape(10.dp))
+                                    .background(Navy3),
                                 contentAlignment = Alignment.Center
                             ) {
                                 when (opt.resId) {
-                                    null -> Icon(Icons.Filled.Block, null, tint = Color.White)
-                                    0 -> Icon(Icons.Filled.BlurOn, null, tint = Color.White)
+                                    null -> Icon(Icons.Rounded.Block, null, tint = Color.White)
+                                    0 -> Icon(Icons.Rounded.BlurOn, null, tint = Color.White)
                                     else -> Image(painterResource(opt.resId), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                                 }
                             }
                             Spacer(Modifier.height(3.dp))
-                            Text(L.t(opt.key), color = if (sel) GoldLight else Color.White, fontSize = 11.sp)
+                            Text(L.t(opt.key), color = if (sel) Sky else Color.White, fontSize = 11.sp)
                         }
                     }
                 }
@@ -383,21 +394,21 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
             Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top
         ) {
-            CtrlButton(if (m.micOn.value) Icons.Filled.Mic else Icons.Filled.MicOff, L.t("mic"), active = m.micOn.value) { m.toggleMic() }
-            CtrlButton(if (m.camOn.value) Icons.Filled.Videocam else Icons.Filled.VideocamOff, L.t("camera"), active = m.camOn.value) { m.toggleCam() }
-            CtrlButton(if (m.sharing.value) Icons.Filled.StopScreenShare else Icons.Filled.ScreenShare,
+            CtrlButton(if (m.micOn.value) Icons.Rounded.Mic else Icons.Rounded.MicOff, L.t("mic"), active = m.micOn.value) { m.toggleMic() }
+            CtrlButton(if (m.camOn.value) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff, L.t("camera"), active = m.camOn.value) { m.toggleCam() }
+            CtrlButton(if (m.sharing.value) Icons.Rounded.StopScreenShare else Icons.Rounded.ScreenShare,
                 if (m.sharing.value) L.t("stopShare") else L.t("share"), active = true, highlight = m.sharing.value) { onShare() }
-            CtrlButton(Icons.AutoMirrored.Filled.Chat, L.t("chat"), active = true, badge = m.unread.value) {
+            if (!m.office) CtrlButton(Icons.AutoMirrored.Rounded.Chat, L.t("chat"), active = true, badge = m.unread.value) {
                 chatOpen = true; m.chatOpen = true; m.unread.value = 0
             }
-            CtrlButton(Icons.Filled.MoreHoriz, L.t("more"), active = true, highlight = moreOpen) { moreOpen = !moreOpen }
+            CtrlButton(Icons.Rounded.MoreHoriz, L.t("more"), active = true, highlight = moreOpen) { moreOpen = !moreOpen }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
                     Modifier.size(width = 60.dp, height = 48.dp).clip(RoundedCornerShape(24.dp)).background(LiveRed).clickable { confirmEnd = true },
                     contentAlignment = Alignment.Center
-                ) { Icon(Icons.Filled.CallEnd, L.t("leave"), tint = Color.White) }
+                ) { Icon(Icons.Rounded.CallEnd, L.t("leave"), tint = Color.White) }
                 Spacer(Modifier.height(4.dp))
-                Text(if (m.canEndAll) L.t("endClass") else L.t("leave"), color = Color(0xCCFFFFFF), fontSize = 10.sp, maxLines = 1)
+                Text(m.endLabel(), color = Color(0xCCFFFFFF), fontSize = 10.sp, maxLines = 1)
             }
         }
     }
@@ -407,12 +418,12 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
         Box(Modifier.fillMaxSize().background(Color(0x66000000)).clickable { chatOpen = false; m.chatOpen = false }) {
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.65f)
-                    .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(Night2)
+                    .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(Navy2)
                     .clickable(enabled = false) {}.imePadding()
             ) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(L.t("chat"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { chatOpen = false; m.chatOpen = false }) { Icon(Icons.Filled.Close, L.t("close"), tint = Color.White) }
+                    IconButton(onClick = { chatOpen = false; m.chatOpen = false }) { Icon(Icons.Rounded.Close, L.t("close"), tint = Color.White) }
                 }
                 ChatPanel(m.messages, m.names, dark = true, modifier = Modifier.weight(1f)) { m.sendChat(it) }
             }
@@ -422,11 +433,12 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
     if (confirmEnd) {
         AlertDialog(
             onDismissRequest = { confirmEnd = false },
-            title = { Text(if (m.canEndAll) L.t("endClass") else L.t("leave")) },
-            text = { if (m.canEndAll) Text(L.t("endForAll")) },
+            containerColor = Color.White,
+            title = { Text(m.endLabel(), fontFamily = Head) },
+            text = { if (m.canEndAll) Text(if (m.meet) tr("মিটিং শেষ হলে লিংক, নম্বর আর পাসওয়ার্ড সব মুছে যাবে।", "Ending the meeting deletes the link, number and password.") else L.t("endForAll")) },
             confirmButton = {
                 TextButton(onClick = { confirmEnd = false; if (m.canEndAll) m.endForAll() else onLeave() }) {
-                    Text(if (m.canEndAll) L.t("endClass") else L.t("leave"), color = LiveRed)
+                    Text(m.endLabel(), color = LiveRed)
                 }
             },
             dismissButton = {
@@ -439,16 +451,23 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
     }
 }
 
+private fun CallManager.endLabel() = when {
+    meet && canEndAll -> tr("মিটিং শেষ", "End meeting")
+    office && !meet -> tr("কল শেষ", "End call")
+    canEndAll -> L.t("endClass")
+    else -> L.t("leave")
+}
+
 @Composable
 fun PillAction(icon: ImageVector, label: String, on: Boolean = false, onClick: () -> Unit) {
     Row(
-        Modifier.clip(RoundedCornerShape(20.dp)).background(if (on) Brand else Night3).clickable(onClick = onClick)
+        Modifier.clip(RoundedCornerShape(20.dp)).background(if (on) Blue else Navy3).clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, null, tint = if (on) Night else Color.White, modifier = Modifier.size(18.dp))
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
-        Text(label, color = if (on) Night else Color.White, fontSize = 13.sp)
+        Text(label, color = Color.White, fontSize = 13.sp)
     }
 }
 
@@ -458,11 +477,11 @@ fun CtrlButton(icon: ImageVector, label: String, active: Boolean, highlight: Boo
         Box {
             Box(
                 Modifier.size(48.dp).clip(CircleShape)
-                    .background(if (highlight) Brand else if (active) Night3 else Ivory)
+                    .background(if (highlight) Blue else if (active) Navy3 else Mist)
                     .clickable(onClick = onClick),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, label, tint = if (highlight) Night else if (active) Color.White else Ink, modifier = Modifier.size(22.dp))
+                Icon(icon, label, tint = if (highlight || active) Color.White else Ink, modifier = Modifier.size(22.dp))
             }
             if (badge > 0) {
                 Box(

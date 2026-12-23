@@ -267,9 +267,11 @@ fun LoginScreen(admin: Boolean, onDone: () -> Unit) {
 fun fmtTime(ms: Long): String {
     val loc = if (L.lang == "bn") Locale("bn", "BD") else Locale.ENGLISH
     val sameDay = SimpleDateFormat("yyyyMMdd", Locale.US).let { it.format(Date(ms)) == it.format(Date()) }
-    val time = SimpleDateFormat("h:mm a", loc).format(Date(ms))
-    return if (sameDay) "${L.t("today")}, $time" else SimpleDateFormat("d MMM, h:mm a", loc).format(Date(ms))
+    return (if (sameDay) L.t("today") else SimpleDateFormat("d MMM", loc).format(Date(ms))) + ", " + clock(ms)
 }
+
+/** "রাত ৯:০৫" or "9:05 PM", in the phone's own time. */
+fun clock(ms: Long): String = time12(SimpleDateFormat("HH:mm", Locale.US).format(Date(ms)))
 
 private val DAY_KEYS = listOf("sun", "mon", "tue", "wed", "thu", "fri", "sat")
 private val DAY_BN = mapOf("sun" to "রবি", "mon" to "সোম", "tue" to "মঙ্গল", "wed" to "বুধ", "thu" to "বৃহঃ", "fri" to "শুক্র", "sat" to "শনি")
@@ -388,7 +390,7 @@ fun Shell(page: Go?, tab: String, items: List<NavItem>, center: Int, onTab: (Str
 
 /** A page: blue header and a scrolling list. */
 @Composable
-fun Page(title: String, subtitle: String? = null, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = { Logo(38.dp) },
+fun Page(title: String, subtitle: String? = null, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = { if (onBack != null) Logo(38.dp) },
          content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
     Column(Modifier.fillMaxSize().background(Mist).imePadding()) {
         BrandHeader(title, subtitle, onBack = onBack, actions = actions)

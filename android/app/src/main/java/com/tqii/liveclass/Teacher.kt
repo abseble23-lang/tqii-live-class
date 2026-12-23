@@ -262,7 +262,7 @@ fun ReportTab(d: LiveData) {
 /** A named text box; the name stands above it, so long names never run into the text. */
 @Composable
 fun Field(label: String, value: String, max: Int, lines: Int, hint: String, keyboard: KeyboardType = KeyboardType.Text, onChange: (String) -> Unit) {
-    Text(label, color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+    if (label.isNotEmpty()) Text(label, color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
     OutlinedTextField(
         value, { onChange(it.take(max)) }, Modifier.fillMaxWidth(), minLines = lines, singleLine = lines == 1 && keyboard != KeyboardType.Text, shape = RoundedCornerShape(14.dp), colors = fieldColors(),
         keyboardOptions = KeyboardOptions(keyboardType = keyboard), placeholder = { Text(hint, color = Muted, fontSize = 14.sp) }
@@ -477,7 +477,7 @@ private fun MarksPage(p: JSONObject, nav: Nav) {
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(pct?.let { num(Math.round(it * 100).toInt()) + "%" } ?: "—", color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                             Box(Modifier.padding(vertical = 4.dp).height(90.dp).width(24.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFE8EEFB)), contentAlignment = Alignment.BottomCenter) {
-                                Box(Modifier.fillMaxWidth().fillMaxHeight((pct ?: 0.0).toFloat().coerceIn(0.04f, 1f)).clip(RoundedCornerShape(8.dp)).background(ToneBlue))
+                                if (pct != null) Box(Modifier.fillMaxWidth().fillMaxHeight(pct.toFloat().coerceIn(0.04f, 1f)).clip(RoundedCornerShape(8.dp)).background(ToneBlue))
                             }
                             Text(h.optString("label").split(" ").first(), color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }

@@ -292,8 +292,8 @@ private fun AlertsPage(d: AdminData, nav: AdminNav) {
 
 // ---------------- Messages: anyone, any time; groups ----------------
 @Composable
-private fun AdminTalk(d: AdminData, nav: AdminNav) {
-    var part by remember { mutableIntStateOf(0) }
+private fun AdminTalk(d: AdminData, nav: AdminNav, first: Int = 0) {
+    var part by remember { mutableIntStateOf(first) }
     var q by remember { mutableStateOf("") }
     Page(tr("মেসেজ", "Messages"), adminRole()) {
         item { Segments(listOf(L.t("teacher"), L.t("student"), tr("গ্রুপ", "Groups")), part) { part = it } }

@@ -93,14 +93,18 @@ fun AppTheme(content: @Composable () -> Unit) {
             bodyLarge = t(16), bodyMedium = t(14), bodySmall = t(12),
             labelLarge = t(14, FontWeight.SemiBold), labelMedium = t(12, FontWeight.SemiBold), labelSmall = t(11, FontWeight.SemiBold),
         ),
-        content = content
+        content = {
+            // Very large phone letters grow the pages only this far, so names and buttons still fit.
+            val dn = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(dn.density, minOf(dn.fontScale, 1.15f)), content = content)
+        }
     )
 }
 
 /** Heading text in the brand font. */
 @Composable
 fun Title(text: String, modifier: Modifier = Modifier, size: TextUnit = 17.sp, color: Color = Ink, maxLines: Int = 2, align: TextAlign? = null) =
-    Text(text, modifier, color = color, fontSize = size, fontWeight = FontWeight.Bold, fontFamily = Head, maxLines = maxLines, overflow = TextOverflow.Ellipsis, textAlign = align)
+    Text(text, modifier, color = color, fontSize = size, lineHeight = size * 1.35f, fontWeight = FontWeight.Bold, fontFamily = Head, maxLines = maxLines, overflow = TextOverflow.Ellipsis, textAlign = align)
 
 /** Tap with a small press-in movement. */
 @Composable
@@ -229,7 +233,7 @@ fun GridTile(icon: ImageVector, label: String, tone: Brush, modifier: Modifier =
             if (badge > 0) Badge(badge, Modifier.align(Alignment.TopEnd))
         }
         Spacer(Modifier.height(2.dp))
-        Text(label, color = Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFamily = Head, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(label, Modifier.padding(horizontal = 3.dp), color = Ink, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, fontFamily = Head, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

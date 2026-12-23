@@ -271,10 +271,11 @@ fun PersonCard(c: Contact, d: LiveData, nav: Nav, busy: String?, full: Boolean =
         return
     }
     val today = todayKey() in c.classDays
+    BoxWithConstraints { val small = maxWidth < 320.dp
     Row(Modifier.fillMaxWidth().panel(edge = if (full && today) Color(0xFF9DBDF7) else Line).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
         InitialAvatar(name, 46.dp); Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
-            Title(name, maxLines = 1)
+            Title(name)
             if (c.classTime != null) Line2(Icons.Rounded.Schedule, time12(c.classTime))
             if (full && c.classDays.isNotEmpty()) Text(daysLabel(c.classDays), color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!d.mine(c)) Text(c.teacherName, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -283,7 +284,9 @@ fun PersonCard(c: Contact, d: LiveData, nav: Nav, busy: String?, full: Boolean =
         IconTile(Icons.AutoMirrored.Rounded.Chat, L.t("chat")) { nav.chat(c) }
         Spacer(Modifier.width(8.dp))
         if (busy == c.studentId) Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp) }
+        else if (small) IconTile(Icons.Rounded.Videocam, L.t("call"), ToneBlue) { nav.call(c) }
         else MainButton(tr("কল", "Call"), icon = Icons.Rounded.Videocam) { nav.call(c) }
+    }
     }
 }
 
@@ -348,15 +351,18 @@ fun TalkRow(lead: @Composable () -> Unit, name: String, last: String?, at: Strin
     Row(Modifier.fillMaxWidth().tap(onClick = onClick).panel(18.dp).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
         lead(); Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
-            Title(name, size = 16.sp, maxLines = 1)
+            Title(name, size = 16.sp, maxLines = if (side != null) 2 else 1)
             if (!last.isNullOrBlank()) Text(last.replace("\n", " "), color = if (unread > 0) Ink else Muted, fontSize = 13.sp, fontWeight = if (unread > 0) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (side != null && (at != null || unread > 0)) Row(verticalAlignment = Alignment.CenterVertically) {
+                if (unread > 0) { Badge(unread, color = Blue); Spacer(Modifier.width(6.dp)) }
+                if (at != null) Text(at, color = Muted, fontSize = 11.sp, maxLines = 1)
+            }
         }
         Spacer(Modifier.width(8.dp))
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        if (side == null) Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             if (at != null) Text(at, color = Muted, fontSize = 11.sp)
             if (unread > 0) Badge(unread, color = Blue)
-        }
-        if (side != null) { Spacer(Modifier.width(6.dp)); Row(horizontalArrangement = Arrangement.spacedBy(6.dp), content = side) }
+        } else { Row(horizontalArrangement = Arrangement.spacedBy(6.dp), content = side) }
     }
 }
 

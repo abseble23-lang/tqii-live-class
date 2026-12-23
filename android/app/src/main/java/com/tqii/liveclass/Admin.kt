@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -143,10 +144,13 @@ fun AdminRoot(onLogout: () -> Unit) {
                 "logins" -> AdminStudents(d, nav, back = false)
                 "calls" -> AdminCalls(d, nav)
                 "manage" -> Column(Modifier.fillMaxSize()) {
-                    BrandHeader(L.t("adminTagline"), adminRole(), actions = {
-                        HeadButton(Icons.Rounded.OpenInBrowser, L.t("openInBrowser")) { web.openOutside(act) }
-                        HeadButton(Icons.Rounded.Refresh, L.t("refresh")) { web.reload() }
-                    })
+                    // drawn after the web page, so the page can never cover it
+                    Box(Modifier.zIndex(1f)) {
+                        BrandHeader(L.t("adminTagline"), adminRole(), actions = {
+                            HeadButton(Icons.Rounded.OpenInBrowser, L.t("openInBrowser")) { web.openOutside(act) }
+                            HeadButton(Icons.Rounded.Refresh, L.t("refresh")) { web.reload() }
+                        })
+                    }
                     AdminPanelWeb(web)
                 }
                 else -> AdminMore(d, nav)

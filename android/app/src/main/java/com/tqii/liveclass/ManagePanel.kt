@@ -36,11 +36,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
 
 /**
  * "প্রতিষ্ঠান পরিচালনা" tab: the TQII website's own admin panel, shown inside the admin app.
@@ -48,7 +51,8 @@ import androidx.compose.ui.viewinterop.AndroidView
  * here, everything else (WhatsApp, phone, other sites) opens in its own app.
  */
 object Panel {
-    const val HOST = "talimulquraninstitute.vercel.app"
+    // The institute's own address: some mobile networks do not open *.vercel.app.
+    const val HOST = "dashboard.talimulquraninstitute.com"
     const val URL = "https://$HOST/admin"
 
     fun isOurs(uri: Uri): Boolean = uri.scheme == "https" && uri.host == HOST
@@ -67,15 +71,20 @@ class PanelState {
     var loading by mutableStateOf(true)
     var progress by mutableIntStateOf(0)
     var offline by mutableStateOf(false)
+    /** How many times in a row the page could not be opened. */
+    var fails by mutableIntStateOf(0)
+    /** The page being opened now has failed. */
+    var failed = false
     var canGoBack by mutableStateOf(false)
     var pendingFiles: ValueCallback<Array<Uri>>? = null
 
     var start = Panel.URL
 
     /** Opens one page of the panel ("" = its first page). */
-    fun go(path: String) { offline = false; start = Panel.URL + path; web?.loadUrl(start) }
+    fun go(path: String) { offline = false; fails = 0; start = Panel.URL + path; web?.loadUrl(start) }
 
-    fun reload() { offline = false; web?.reload() }
+    /** Opens the page again. After a failure the message stays until the page is really open. */
+    fun reload() { loading = true; if (offline) web?.loadUrl(start) else web?.reload() }
     fun openOutside(ctx: Context) { web?.url?.let { openExternal(ctx, Uri.parse(it)) } }
 }
 
@@ -96,6 +105,7 @@ fun openExternal(ctx: Context, uri: Uri) {
 private fun buildPanelWebView(ctx: Context, st: PanelState): WebView {
     val main = Handler(Looper.getMainLooper())
     val wv = WebView(ctx)
+    wv.setBackgroundColor(Mist.toArgb())
     wv.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     CookieManager.getInstance().setAcceptCookie(true)
     wv.settings.apply {
@@ -125,11 +135,12 @@ private fun buildPanelWebView(ctx: Context, st: PanelState): WebView {
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             st.loading = true
-            st.offline = false
+            st.failed = false
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
             st.loading = false
+            if (!st.failed) { st.offline = false; st.fails = 0 }
             st.canGoBack = view.canGoBack()
             CookieManager.getInstance().flush()
             if (url != null && Panel.isOurs(Uri.parse(url))) {
@@ -142,7 +153,10 @@ private fun buildPanelWebView(ctx: Context, st: PanelState): WebView {
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-            if (request.isForMainFrame) { st.offline = true; st.loading = false }
+            if (!request.isForMainFrame) return
+            if (Panel.isOurs(request.url)) st.start = request.url.toString()
+            st.failed = true; st.offline = true; st.loading = false; st.fails++
+            Diag.log("panel: ${error.errorCode} ${error.description}")
         }
     }
 
@@ -216,11 +230,16 @@ fun AdminPanelWeb(st: PanelState) {
         onDispose { panelFileLauncher = null }
     }
 
+    // A weak or just-changed connection: try again by itself a few times.
+    LaunchedEffect(st.fails) {
+        if (st.fails in 1..5) { delay(2000L * st.fails); if (st.offline && !st.loading) st.reload() }
+    }
+
     BackHandler(enabled = st.canGoBack) { st.web?.goBack() }
 
     Box(Modifier.fillMaxSize().background(Mist)) {
         AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().clipToBounds(), // a web page may paint outside its own area
             factory = { c ->
                 val w = st.web ?: buildPanelWebView(c, st).also { st.web = it }
                 (w.parent as? ViewGroup)?.removeView(w)
@@ -246,7 +265,7 @@ fun AdminPanelWeb(st: PanelState) {
                 Spacer(Modifier.height(6.dp))
                 Text(L.t("panelOfflineHint"), fontSize = 14.sp, color = Muted, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(16.dp))
-                MainButton(L.t("tryAgain")) { st.reload() }
+                MainButton(L.t("tryAgain"), loading = st.loading) { st.fails = 0; st.reload() }
             }
         }
     }

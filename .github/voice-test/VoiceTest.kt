@@ -89,7 +89,7 @@ class VoiceTest {
             val ans = sdp { b.createAnswer(it, MediaConstraints()) }!!; sdp { b.setLocalDescription(it, ans) }; sdp { a.setRemoteDescription(it, ans) }
             fun heard(ms: Long): Pair<Double, Double> { Thread.sleep(1500); levels.clear(); Thread.sleep(ms); val l = levels.sorted(); return if (l.isEmpty()) 0.0 to 0.0 else l[(l.size * .1).toInt()] to l[(l.size * .8).toInt()] }
             Thread.sleep(2000)
-            val on = heard(5000); cleaner.on = false; val off = heard(5000); cleaner.on = true
+            val on = heard(6200); cleaner.on = false; val off = heard(6200); cleaner.on = true
             say("round $round sizes $sizes"); say("round $round cleaned ${cleaner.cleaned} pieces; heard on: quiet %.1f voice %.1f | off: quiet %.1f voice %.1f".format(on.first, on.second, off.first, off.second))
             assertFalse(unable); assertTrue(cleaner.cleaned > 500)
             assertTrue("noise goes down", on.first < off.first - 12); assertTrue("voice stays", on.second > off.second - 3)

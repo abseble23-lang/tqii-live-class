@@ -647,7 +647,7 @@ private fun AdminMore(d: AdminData, nav: AdminNav) {
             SettingRow(Icons.Rounded.Key, L.t("changePw")) { changePw = true }
             LanguageRow()
             SettingRow(Icons.AutoMirrored.Rounded.Logout, L.t("logout"), danger = true, onClick = nav.logout)
-            Text("${L.t("version")} ${num("1.0." + Updater.currentVersion(ctx))}", color = Muted, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp))
+            VersionLine(Modifier.align(Alignment.CenterHorizontally))
         }
     }
     if (changePw) {

@@ -25,6 +25,8 @@ jobs:
       fail-fast: false
       matrix:
         api: [29, 34]
+        try: [1, 2]
+        exclude: [{ api: 29, try: 2 }]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -56,5 +58,5 @@ jobs:
             sleep 20
             adb logcat -G 8M; adb logcat -c
             adb shell am instrument -w com.tqii.liveclass.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
-            adb logcat -d -s VoiceTest VoicePic Diag Call TestRunner:E AndroidRuntime:E DEBUG:F | cut -c1-3100
+            adb logcat -d -s VoiceTest VoicePic Diag Call TestRunner:E AndroidRuntime:E DEBUG:F WebRtcAudioRecordExternal WebRtcAudioEffectsExternal AudioRecord AudioFlinger:W audio_hw_generic:W AudioPolicyInterfaceImpl:W | cut -c1-3100
             grep -q "^OK (" result.txt

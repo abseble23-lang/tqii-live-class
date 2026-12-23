@@ -163,8 +163,8 @@ class VoiceTest {
         say("$tag share off: face back large after ${until("share off", 8000) { near(seeT.y, 60) && !s.peers[teacher]!!.sharing.value }} ms")
         // the picture itself breaks
         val pcs = CallManager::class.java.getDeclaredField("pcs").let { it.isAccessible = true; it.get(s) as HashMap<*, *> }
-        seeS.y = -1; ui { (pcs[teacher] as PeerConnection).close() }
-        say("$tag picture broken: teacher sees again after ${until("heal", 25000) { seeS.y in 100..140 }} ms")
+        ui { (pcs[teacher] as PeerConnection).close() }; Thread.sleep(700); seeS.y = -1; Thread.sleep(300); val still = seeS.y
+        say("$tag picture broken: (still running: ${still != -1}) teacher sees again after 1000 + ${until("heal", 25000) { seeS.y in 100..140 }} ms")
         // the student's app closes without a word and opens again
         ui { wires[student]!!.up = false; room.on.remove(student); room.sync(); s.leave() }; sp.run = false; Thread.sleep(400); seeS.y = -1
         val again = open(student, 160); s = again.first; sp = again.second

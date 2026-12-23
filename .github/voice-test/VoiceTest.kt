@@ -100,7 +100,7 @@ class VoiceTest {
     @Test fun screen() {
         ActivityScenario.launch(ComponentActivity::class.java).use { s ->
             val m = CallManager(ctx, "x", "t", "s", withCamera = false).apply { canClean.value = true; noiseOff.value = true; callStatus.value = "active" }
-            s.onActivity { it.setContent { AppTheme { CallScreen(m, {}, {}) } } }
+            s.onActivity { it.setContent { AppTheme { CallScreen(m, "আব্দুল্লাহ (নমুনা)", {}, {}) } } }
             Thread.sleep(3000)
             val ui = ins.uiAutomation; val l = mutableListOf<android.view.accessibility.AccessibilityNodeInfo>()
             fun all(n: android.view.accessibility.AccessibilityNodeInfo?) { if (n == null) return; l += n; for (i in 0 until n.childCount) all(n.getChild(i)) }

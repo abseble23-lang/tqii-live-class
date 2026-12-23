@@ -116,7 +116,7 @@ class VoiceTest {
     // ---------------- two people in one class, without a server ----------------
     private class Room { val on = java.util.concurrent.ConcurrentHashMap<String, Wire>()
         fun sync() { on.values.forEach { it.see() } } }
-    private inner class Wire(val room: Room, val uid: String, val meta: org.json.JSONObject, val l: RtChannel.Listener) : Line {
+    private inner class Wire(val room: Room, val uid: String, val meta: org.json.JSONObject, val l: RtChannel.Listener) : CallLine {
         @Volatile var up = false; var said = 0
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         fun see() { val all = room.on.values.associate { it.uid to it.meta }; main.post { if (up) l.onPresence(all) } }

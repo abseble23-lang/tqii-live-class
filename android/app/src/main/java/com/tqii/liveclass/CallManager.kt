@@ -75,7 +75,7 @@ class CallManager(
     val meet: Boolean = false,
     withCamera: Boolean = true,
     me: String? = null,
-    private val line: (String, JSONObject?, List<PgListen>, RtChannel.Listener) -> Line = ::RtChannel,
+    private val line: (String, JSONObject?, List<PgListen>, RtChannel.Listener) -> CallLine = ::RtChannel,
 ) : RtChannel.Listener {
 
     companion object { var current: CallManager? = null }
@@ -143,7 +143,7 @@ class CallManager(
     private val retries = HashMap<String, Int>()
     private val watchdogs = HashMap<String, Job>()
     val speakerOn = mutableStateOf(true)
-    private var channel: Line? = null
+    private var channel: CallLine? = null
     private var heartbeatJob: Job? = null
     private val audioManager = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 

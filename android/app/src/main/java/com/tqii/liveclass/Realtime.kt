@@ -22,7 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger
 data class PgListen(val table: String, val event: String = "*", val filter: String? = null)
 
 /** The line to the server that the people of one call share. */
-interface Line {
+interface CallLine {
     fun connect()
     fun broadcast(event: String, payload: JSONObject)
     /** The phone moved to another network: build the line again now instead of waiting for it to time out. */
@@ -59,7 +59,7 @@ class RtChannel(
     private val presence: JSONObject?,                 // null = don't track presence
     private val listens: List<PgListen>,
     private val listener: Listener
-) : Line {
+) : CallLine {
     interface Listener {
         fun onJoined() {}
         fun onBroadcast(event: String, payload: JSONObject) {}

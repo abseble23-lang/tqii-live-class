@@ -170,7 +170,7 @@ fun EmptyCard(text: String = L.t("none")) = AppCard { Text(text, Modifier.fillMa
 private fun AdminLive(d: AdminData, nav: AdminNav) {
     val sup = Api.me?.isSuper == true
     val today = todayKey()
-    val todays = d.contacts.filter { today in it.classDays }.sortedBy { it.classTime ?: "99" }
+    val todays = d.contacts.filter { it.status == "active" && today in it.classDays }.sortedBy { it.classTime ?: "99" }
     Column(Modifier.fillMaxSize().background(Mist)) {
         BrandHeader("TQII Admin", adminRole(), actions = { HeadButton(Icons.Rounded.Refresh, L.t("refresh"), nav.reload) }, below = {
             Spacer(Modifier.height(14.dp))

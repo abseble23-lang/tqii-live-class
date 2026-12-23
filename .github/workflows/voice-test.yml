@@ -56,5 +56,5 @@ jobs:
             sleep 20
             adb logcat -G 8M; adb logcat -c
             adb shell am instrument -w com.tqii.liveclass.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
-            adb logcat -d -s VoiceTest VoicePic AndroidRuntime:E DEBUG:F | cut -c1-3100
+            adb logcat -d -s VoiceTest VoicePic Diag Call TestRunner:E AndroidRuntime:E DEBUG:F | cut -c1-3100
             grep -q "^OK (" result.txt

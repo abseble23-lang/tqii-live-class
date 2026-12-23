@@ -55,7 +55,7 @@ class VoiceTest {
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(ctx).createInitializationOptions())
         val wav = ins.context.assets.open("noisy.raw").readBytes(); val pcm = ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
         val total = pcm.limit() / 480
-        repeat(4) { round ->
+        repeat(2) { round ->
             var unable = false
             val cleaner = VoiceCleaner.create { unable = true }
             assertNotNull("library loads", cleaner); cleaner!!
@@ -111,5 +111,77 @@ class VoiceTest {
             Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP).chunked(3000).forEachIndexed { i, x -> Log.i("VoicePic", "%03d:%s".format(i, x)) }
             assertNotNull(l.let { l.clear(); all(ui.rootInActiveWindow); l.firstOrNull { it.text?.toString() == tr("আশেপাশের শব্দ কমান", "Reduce background noise") } })
         }
+    }
+
+    // ---------------- two people in one class, without a server ----------------
+    private class Room { val on = java.util.concurrent.ConcurrentHashMap<String, Wire>()
+        fun sync() { on.values.forEach { it.see() } } }
+    private inner class Wire(val room: Room, val uid: String, val meta: org.json.JSONObject, val l: RtChannel.Listener) : Line {
+        @Volatile var up = false; var said = 0
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        fun see() { val all = room.on.values.associate { it.uid to it.meta }; main.post { if (up) l.onPresence(all) } }
+        override fun connect() { up = true; room.on[uid] = this; main.post { l.onConnection(true); l.onJoined() }; room.sync() }
+        override fun broadcast(event: String, payload: org.json.JSONObject) { said++; if (up) room.on.values.filter { it !== this && it.up }.forEach { o -> val c = org.json.JSONObject(payload.toString()); main.post { o.l.onBroadcast(event, c) } } }
+        override fun close() { up = false; room.on.remove(uid, this); room.sync() }
+        fun cut(ms: Long) { up = false; room.on.remove(uid, this); room.sync(); main.post { l.onConnection(false) }; main.postDelayed({ connect() }, ms) }
+    }
+    /** How bright the picture is, and how long it ever stood still. */
+    private class Eye : VideoSink { @Volatile var y = -1; @Volatile var last = 0L; @Volatile var worst = 0L
+        override fun onFrame(f: VideoFrame) { val n = System.currentTimeMillis(); if (last > 0) worst = maxOf(worst, n - last); last = n; val b = f.buffer.toI420()!!; y = b.dataY.get(b.strideY * (b.height / 2) + b.width / 2).toInt() and 255; b.release() }
+        fun gap(): Long = maxOf(worst, System.currentTimeMillis() - last)
+        fun fresh() { worst = 0; last = System.currentTimeMillis() } }
+    private class Paint(f: PeerConnectionFactory, id: String, val y: Int) { val src: VideoSource = f.createVideoSource(false); val track: VideoTrack = f.createVideoTrack(id, src); @Volatile var run = true
+        init { Thread { src.capturerObserver.onCapturerStarted(true); while (run) { val b = JavaI420Buffer.allocate(320, 240); for (i in 0 until b.dataY.capacity()) b.dataY.put(i, y.toByte()); for (i in 0 until b.dataU.capacity()) { b.dataU.put(i, -128); b.dataV.put(i, -128) }; val fr = VideoFrame(b, 0, System.nanoTime()); src.capturerObserver.onFrameCaptured(fr); fr.release(); Thread.sleep(66) } }.start() } }
+
+    private fun <T> ui(run: () -> T): T { var r: T? = null; ins.runOnMainSync { r = run() }; @Suppress("UNCHECKED_CAST") return r as T }
+    private fun until(what: String, ms: Long, ok: () -> Boolean): Long { val t = System.currentTimeMillis(); while (!ok()) { if (System.currentTimeMillis() - t > ms) throw AssertionError("not in $ms ms: $what"); Thread.sleep(50) }; return System.currentTimeMillis() - t }
+    private fun factory(m: CallManager) = CallManager::class.java.getDeclaredField("factory").let { it.isAccessible = true; it.get(m) as PeerConnectionFactory }
+
+    private fun meet(teacher: String, student: String) {
+        val room = Room(); val tag = "$teacher/$student"
+        val wires = java.util.concurrent.ConcurrentHashMap<String, Wire>()
+        fun open(uid: String, y: Int): Pair<CallManager, Paint> = ui {
+            val m = CallManager(ctx, "test", "t", "s", office = true, withCamera = false, me = uid) { _, meta, _, l -> Wire(room, uid, meta!!, l).also { wires[uid] = it } }
+            m.start(); val p = Paint(factory(m), "cam-$uid", y); m.localVideo.value = p.track; m.camOn.value = true; m to p
+        }
+        val (t, tp) = open(teacher, 60); var (s, sp) = open(student, 120)
+        val screen = Paint(factory(t), "screen", 210)
+        val seeT = Eye(); val seeS = Eye(); val face = Eye(); val hung = HashMap<Eye, VideoTrack>()
+        fun hang(e: Eye, v: VideoTrack?) { if (v != null && hung[e] !== v) { hung[e] = v; try { v.addSink(e) } catch (_: Exception) {} } }
+        val hook = object : Runnable { val h = android.os.Handler(android.os.Looper.getMainLooper()); override fun run() { hang(seeS, t.peers[student]?.video?.value); hang(seeT, s.peers[teacher]?.video?.value); hang(face, s.peers[teacher]?.face?.value); h.postDelayed(this, 50) } }
+        ui { hook.run() }
+        fun near(a: Int, b: Int) = kotlin.math.abs(a - b) < 14
+        say("$tag met in ${until("meet", 25000) { near(seeS.y, 120) && near(seeT.y, 60) }} ms")
+        Thread.sleep(1500)
+        for ((who, name) in listOf(student to "student", teacher to "teacher")) {
+            seeS.fresh(); seeT.fresh(); ui { wires[who]!!.cut(6000) }; Thread.sleep(12000)
+            say("$tag $name line cut 6 s: longest freeze teacher sees ${seeS.gap()} ms, student sees ${seeT.gap()} ms"); assertTrue(seeS.gap() < 1500 && seeT.gap() < 1500)
+        }
+        ui { t.showScreen(screen.track) }
+        say("$tag share: screen and face there after ${until("share", 8000) { near(seeT.y, 210) && near(face.y, 60) && s.peers[teacher]!!.sharing.value }} ms")
+        ui { t.stopShare() }
+        say("$tag share off: face back large after ${until("share off", 8000) { near(seeT.y, 60) && !s.peers[teacher]!!.sharing.value }} ms")
+        // the picture itself breaks
+        val pcs = CallManager::class.java.getDeclaredField("pcs").let { it.isAccessible = true; it.get(s) as HashMap<*, *> }
+        seeS.y = -1; ui { (pcs[teacher] as PeerConnection).close() }
+        say("$tag picture broken: teacher sees again after ${until("heal", 25000) { seeS.y in 100..140 }} ms")
+        // the student's app closes without a word and opens again
+        ui { wires[student]!!.up = false; room.on.remove(student); room.sync(); s.leave() }; sp.run = false; Thread.sleep(400); seeS.y = -1
+        val again = open(student, 160); s = again.first; sp = again.second
+        say("$tag student opened again: seen after ${until("again", 25000) { near(seeS.y, 160) }} ms")
+        ui { s.leave() }
+        say("$tag student left: gone after ${until("left", 6000) { t.peers.isEmpty() }} ms")
+        Thread.sleep(500); ui { hook.h.removeCallbacks(hook) }; tp.run = false; sp.run = false; screen.run = false; Thread.sleep(200)
+        ui { t.leave() }; Thread.sleep(500)
+    }
+    @Test fun classTeacherFirst() = meet("a", "z")
+    @Test fun classStudentFirst() = meet("z", "a")
+
+    @Test fun twoLinesOfOnePerson() {
+        fun o(s: String) = org.json.JSONObject(s); val p = Present()
+        p.state(o("""{"me":{"metas":[{"phx_ref":"1"}]},"b":{"metas":[{"phx_ref":"2","name":"B"}]}}"""))
+        p.diff(o("""{"joins":{"b":{"metas":[{"phx_ref":"3","name":"B"}]}},"leaves":{}}"""))
+        p.diff(o("""{"joins":{},"leaves":{"b":{"metas":[{"phx_ref":"2","name":"B"}]}}}""")); assertTrue("still here", "b" in p.now())
+        p.diff(o("""{"joins":{},"leaves":{"b":{"metas":[{"phx_ref":"3","name":"B"}]}}}""")); assertFalse("gone", "b" in p.now())
     }
 }

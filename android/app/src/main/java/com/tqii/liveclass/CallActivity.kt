@@ -302,7 +302,8 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
                 sharer != null -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     TileView(sharer, m, Modifier.weight(1f).fillMaxWidth())
                     Row(Modifier.height(104.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        (listOf(local) + remotes.filter { it !== sharer }).forEach { TileView(it, m, Modifier.weight(1f).fillMaxHeight(), compact = true) }
+                        val face = m.peers[sharer.key]?.face?.value?.takeIf { sharer.camOn }?.let { listOf(sharer.copy(key = sharer.key + "-face", track = it, sharing = false)) } ?: emptyList()
+                        (face + local + remotes.filter { it !== sharer }).forEach { TileView(it, m, Modifier.weight(1f).fillMaxHeight(), compact = true) }
                     }
                 }
                 remotes.isEmpty() -> Box(Modifier.fillMaxSize()) {

@@ -5,7 +5,10 @@ import android.content.Intent
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.projection.MediaProjection
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -29,8 +32,10 @@ import org.webrtc.ExternalAudioProcessingFactory
 import org.webrtc.IceCandidate
 import org.webrtc.MediaConstraints
 import org.webrtc.MediaStream
+import org.webrtc.MediaStreamTrack
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
+import org.webrtc.RtpParameters
 import org.webrtc.RtpSender
 import org.webrtc.RtpTransceiver
 import org.webrtc.ScreenCapturerAndroid
@@ -49,6 +54,8 @@ class PeerState(val uid: String, name: String, role: String) {
     val name = mutableStateOf(name)
     val role = mutableStateOf(role)
     val video = mutableStateOf<VideoTrack?>(null)
+    /** their face while [video] is their shared screen */
+    val face = mutableStateOf<VideoTrack?>(null)
     val mic = mutableStateOf(true)
     val cam = mutableStateOf(true)
     val sharing = mutableStateOf(false)
@@ -67,12 +74,14 @@ class CallManager(
     /** An interview: a guest came in by link. It stays open until the main admin ends it. */
     val meet: Boolean = false,
     withCamera: Boolean = true,
+    me: String? = null,
+    private val line: (String, JSONObject?, List<PgListen>, RtChannel.Listener) -> Line = ::RtChannel,
 ) : RtChannel.Listener {
 
     companion object { var current: CallManager? = null }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    val myId: String = Api.userId ?: ""
+    val myId: String = me ?: Api.userId ?: ""
     val myName: String = Api.me?.name ?: ""
     val isTeacher: Boolean = if (office) Api.me?.isTeacher == true && Api.me?.isSuper != true else Api.me?.teacherId == teacherId
     val isStudent: Boolean = if (office) Api.me?.isStudent == true && Api.me?.isSuper != true else Api.me?.studentId == studentId
@@ -119,13 +128,22 @@ class CallManager(
     private var iceServers: List<PeerConnection.IceServer> = emptyList()
     private val pcs = HashMap<String, PeerConnection>()
     private val videoSenders = HashMap<String, RtpSender>()
+    private val faceSenders = java.util.concurrent.ConcurrentHashMap<String, RtpSender>()          // my face next to my shared screen
+    private val videoMids = java.util.concurrent.ConcurrentHashMap<String, List<String>>()        // the picture lines the other side offered, in order
+    private val metas = HashMap<String, JSONObject>()
+    private val made = HashMap<String, Long>()
+    private val relayed = HashSet<String>()
+    private val away = HashMap<String, Job>()
+    private val byes = HashSet<String>()                           // said goodbye, but may stay in the list a moment longer
+    private val sid = java.util.UUID.randomUUID().toString().take(8)
+    private var netWatch: ConnectivityManager.NetworkCallback? = null
     private val pendingIce = HashMap<String, MutableList<IceCandidate>>()
     private val iceReady = HashSet<String>()                       // we may send ICE to this peer
     private val outIce = HashMap<String, MutableList<JSONObject>>() // ICE waiting for our SDP to go out first
     private val retries = HashMap<String, Int>()
     private val watchdogs = HashMap<String, Job>()
     val speakerOn = mutableStateOf(true)
-    private var channel: RtChannel? = null
+    private var channel: Line? = null
     private var heartbeatJob: Job? = null
     private val audioManager = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
@@ -169,12 +187,13 @@ class CallManager(
                 messages.addAll(Api.messages(teacherId, studentId))
             } catch (_: Exception) {}
             val role = if (isTeacher) "teacher" else if (isStudent) "student" else "admin"
-            val presence = JSONObject().put("uid", myId).put("name", myName).put("role", role)
-            channel = RtChannel(
+            val presence = JSONObject().put("uid", myId).put("name", myName).put("role", role).put("sid", sid).put("faces", true)
+            channel = line(
                 if (office) "office-call:$callId" else "live-call:$callId", presence,
                 if (office) emptyList() else listOf(PgListen("live_calls", "UPDATE", "id=eq.$callId"), PgListen("live_messages", "INSERT", "teacher_id=eq.$teacherId")),
                 this@CallManager
             ).also { it.connect() }
+            watchNetwork()
             heartbeatJob = scope.launch {
                 while (true) {
                     try {
@@ -182,10 +201,24 @@ class CallManager(
                         val st = r.optString("status")
                         if (st.isNotBlank()) onServerStatus(st)
                     } catch (e: Exception) { Log.w("Call", "heartbeat", e) }
-                    delay(20_000)
+                    delay(12_000)
                 }
             }
         }
+    }
+
+    /** Wi-Fi to mobile data or back: the old line is dead, so do not wait for it. */
+    private fun watchNetwork() {
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val first = cm.activeNetwork
+        netWatch = object : ConnectivityManager.NetworkCallback() {
+            private var on: Network? = first
+            override fun onAvailable(network: Network) {
+                if (network == on) return
+                on = network
+                scope.launch { Diag.log("network changed"); channel?.again() }
+            }
+        }.also { try { cm.registerDefaultNetworkCallback(it) } catch (e: Exception) { Log.w("Call", "network watch", e); netWatch = null } }
     }
 
     private fun setupAudioRouting() {
@@ -285,16 +318,58 @@ class CallManager(
             helper.dispose(); source.dispose(); return
         }
         val track = factory.createVideoTrack("screen0", source)
-        screenCapturer = capturer; screenHelper = helper; screenSource = source; screenTrack = track
-        videoSenders.values.forEach { it.setTrack(track, false) }
+        screenCapturer = capturer; screenHelper = helper; screenSource = source
+        showScreen(track)
+    }
+
+    /** This picture goes out in place of my camera, and my face moves next to it. */
+    internal fun showScreen(track: VideoTrack) {
+        screenTrack = track
         sharing.value = true
+        videoSenders.forEach { (uid, s) -> s.setTrack(track, false); tune(s, uid) }
+        faceSenders.keys.forEach { sendFace(it) }
         sendState()
+    }
+
+    private fun sendFace(uid: String) {
+        val s = faceSenders[uid] ?: return
+        val t = if (sharing.value) localVideo.value else null
+        s.setTrack(t, false)
+        if (t != null) tune(s, uid, face = true)
+    }
+
+    /** Through the relay server the picture is sent smaller, so that a month of classes stays in the free allowance. */
+    private fun tune(s: RtpSender, uid: String, face: Boolean = false) {
+        try {
+            val p = s.parameters
+            val e = p.encodings.firstOrNull() ?: return
+            e.maxBitrateBps = if (face) 200_000 else if (uid in relayed) 600_000 else if (sharing.value) 1_500_000 else 900_000
+            e.scaleResolutionDownBy = if (face) 2.0 else 1.0
+            p.degradationPreference = if (sharing.value && !face) RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION else RtpParameters.DegradationPreference.BALANCED
+            s.parameters = p
+        } catch (e: Exception) { Log.w("Call", "tune", e) }
+    }
+
+    /** Is this side reached directly or through the relay server? */
+    private fun checkRoute(uid: String, pc: PeerConnection) {
+        pc.getStats { rep ->
+            val all = rep.statsMap
+            val pair = all.values.firstOrNull { it.type == "transport" }?.members?.get("selectedCandidatePairId")?.let { all[it.toString()] } ?: return@getStats
+            val relay = listOf("localCandidateId", "remoteCandidateId").any { k -> all[pair.members[k].toString()]?.members?.get("candidateType") == "relay" }
+            scope.launch {
+                if (pcs[uid] !== pc) return@launch
+                Diag.log("route: " + if (relay) "relay" else "direct")
+                if (relay) relayed += uid else relayed -= uid
+                videoSenders[uid]?.let { tune(it, uid) }
+            }
+        }
     }
 
     fun stopShare() {
         if (!sharing.value) return
         sharing.value = false
-        localVideo.value?.let { cam -> videoSenders.values.forEach { it.setTrack(cam, false) } }
+        videoSenders.forEach { (uid, s) -> s.setTrack(localVideo.value, false); tune(s, uid) }
+        faceSenders.keys.forEach { sendFace(it) }
         try { screenCapturer?.stopCapture() } catch (_: Exception) {}
         screenCapturer?.dispose(); screenCapturer = null
         screenTrack?.dispose(); screenTrack = null
@@ -331,23 +406,43 @@ class CallManager(
     // ---------------- signaling ----------------
     override fun onConnection(connected: Boolean) { this.connected.value = connected; Diag.log("channel connected=$connected") }
 
-    override fun onJoined() { sendState() }
+    override fun onJoined() {
+        sendState()
+        // the line is back: join the broken pictures again at once
+        peers.keys.toList().forEach { uid -> if (pcs[uid]?.connectionState().let { it == PeerConnection.PeerConnectionState.FAILED || it == PeerConnection.PeerConnectionState.DISCONNECTED }) onPeerFailed(uid) }
+    }
 
     override fun onPresence(online: Map<String, JSONObject>) {
-        val others = online.filterKeys { it != myId && it.isNotBlank() }
+        val others = online.filterKeys { it != myId && it.isNotBlank() }.filter { (uid, m) -> "$uid:${m.optString("sid")}" !in byes }
         Diag.log("presence: ${online.keys}")
-        // left
-        peers.keys.filter { it !in others }.forEach { closePeer(it) }
-        // joined
+        peers.keys.filter { it !in others }.forEach { maybeGone(it) }
         others.forEach { (uid, meta) ->
-            if (!peers.containsKey(uid)) {
+            val back = away.remove(uid)?.also { it.cancel() } != null
+            val was = metas.put(uid, meta)?.optString("sid")
+            val now = meta.optString("sid")
+            // new here, or opened the class again (another sid; older apps have none and are new each time they come back)
+            if (!peers.containsKey(uid) || (was != null && was != now) || (back && now.isEmpty())) {
                 val nm = meta.optString("name").ifBlank { names[uid] ?: "?" }
-                peers[uid] = PeerState(uid, nm, meta.optString("role"))
+                // their offer can be here before their name is in the list
+                if (SystemClock.elapsedRealtime() - (made[uid] ?: 0L) > 5000) closePc(uid)
+                val p = peers.getOrPut(uid) { PeerState(uid, nm, "") }
+                p.name.value = nm; p.role.value = meta.optString("role")
                 names[uid] = nm
                 retries[uid] = 0
                 if (myId < uid) createPeer(uid, makeOffer = true) else watch(uid)
                 sendState()
             }
+        }
+    }
+
+    /** The list lost this person. A short network cut does that too, so a picture that still runs is left alone. */
+    private fun maybeGone(uid: String) {
+        if (away.containsKey(uid)) return
+        away[uid] = scope.launch {
+            delay(3000)
+            while (pcs[uid]?.connectionState() == PeerConnection.PeerConnectionState.CONNECTED) delay(2000)
+            away.remove(uid)
+            closePeer(uid)
         }
     }
 
@@ -363,7 +458,8 @@ class CallManager(
                     "offer" -> handleOffer(from, payload.getString("sdp"))
                     "answer" -> handleAnswer(from, payload.getString("sdp"))
                     "ice" -> handleIce(from, payload.getJSONObject("candidate"))
-                    "restart" -> if (myId < from && peers.containsKey(from)) createPeer(from, makeOffer = true)
+                    "restart" -> if (myId < from && peers.containsKey(from) && SystemClock.elapsedRealtime() - (made[from] ?: 0L) > 4000) createPeer(from, makeOffer = true)
+                    "bye" -> { byes += "$from:${metas[from]?.optString("sid") ?: ""}"; closePeer(from) }
                 }
             }
             "state" -> {
@@ -411,11 +507,11 @@ class CallManager(
         outIce.remove(uid)?.forEach { c -> signal(uid, "ice") { put("candidate", c) } }
     }
 
-    /** If a peer is not connected within 20 s, try again (offerer re-offers, answerer asks for a restart). */
+    /** If a peer is not connected within 15 s, try again (offerer re-offers, answerer asks for a restart). */
     private fun watch(uid: String) {
         watchdogs.remove(uid)?.cancel()
         watchdogs[uid] = scope.launch {
-            delay(20_000)
+            delay(15_000)
             if (peers[uid]?.conn?.value != "connected") onPeerFailed(uid)
         }
     }
@@ -425,8 +521,8 @@ class CallManager(
         val n = (retries[uid] ?: 0) + 1
         retries[uid] = n
         Diag.log("peer failed $uid retry=$n")
-        if (n > 5) { p.conn.value = "failed"; return }
-        p.conn.value = "connecting"
+        // never give up while the class is open: a long outage must heal by itself
+        p.conn.value = if (n > 5) "failed" else "connecting"
         Log.i("Call", "retry $n with $uid")
         if (myId < uid) createPeer(uid, makeOffer = true)
         else { signal(uid, "restart") {}; watch(uid) }
@@ -434,15 +530,17 @@ class CallManager(
 
     private fun createPeer(uid: String, makeOffer: Boolean): PeerConnection? {
         closePc(uid)
+        made[uid] = SystemClock.elapsedRealtime()
+        val relayOnly = (retries[uid] ?: 0).let { it >= 2 && it % 3 != 1 }
         val config = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
             bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
             rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
-            // after repeated failures, go through the relay server only (works on every network)
-            if ((retries[uid] ?: 0) >= 2) iceTransportsType = PeerConnection.IceTransportsType.RELAY
+            // after repeated failures, go through the relay server only (works on every network), now and then directly again
+            if (relayOnly) iceTransportsType = PeerConnection.IceTransportsType.RELAY
         }
-        Diag.log("create pc $uid offer=$makeOffer relayOnly=${(retries[uid] ?: 0) >= 2}")
+        Diag.log("create pc $uid offer=$makeOffer relayOnly=$relayOnly")
         val observer = PcObserver(uid)
         val pc = factory.createPeerConnection(config, observer) ?: return null
         observer.pc = pc
@@ -450,7 +548,12 @@ class CallManager(
         peers[uid]?.conn?.value = "connecting"
         audioTrack?.let { pc.addTrack(it, listOf("s0")) }
         val vt = if (sharing.value) screenTrack else localVideo.value
-        vt?.let { t -> pc.addTrack(t, listOf("s0"))?.let { videoSenders[uid] = it } }
+        if (vt != null) pc.addTrack(vt, listOf("s0"))?.let { videoSenders[uid] = it; tune(it, uid) }
+        else if (makeOffer) pc.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO, RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY))
+        if (makeOffer && metas[uid]?.optBoolean("faces") == true) {
+            faceSenders[uid] = pc.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO, RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV)).sender
+            sendFace(uid)
+        }
         if (makeOffer) {
             scope.launch {
                 try {
@@ -471,6 +574,7 @@ class CallManager(
             peers[from] = PeerState(from, names[from] ?: "?", "")
             retries[from] = 0
         }
+        videoMids[from] = pictureLines(sdp)
         val queued = pendingIce.remove(from) // candidates that raced ahead of the offer
         val pc = createPeer(from, makeOffer = false) ?: return
         if (queued != null) pendingIce[from] = queued
@@ -478,6 +582,7 @@ class CallManager(
             try {
                 pc.awaitSetRemote(SessionDescription(SessionDescription.Type.OFFER, sdp))
                 flushIce(from)
+                sendFace(from)
                 val answer = pc.awaitCreate(false)
                 pc.awaitSetLocal(answer)
                 if (pcs[from] !== pc) return@launch
@@ -490,6 +595,7 @@ class CallManager(
     private fun handleAnswer(from: String, sdp: String) {
         val pc = pcs[from] ?: return
         if (pc.signalingState() != PeerConnection.SignalingState.HAVE_LOCAL_OFFER) { Diag.log("answer ignored, state=${pc.signalingState()}"); return }
+        videoMids[from] = pictureLines(sdp)
         scope.launch {
             try {
                 pc.awaitSetRemote(SessionDescription(SessionDescription.Type.ANSWER, sdp))
@@ -497,6 +603,8 @@ class CallManager(
             } catch (e: Exception) { Log.w("Call", "setRemote answer failed", e); Diag.log("setRemote answer error: ${e.message}") }
         }
     }
+
+    private fun pictureLines(sdp: String): List<String> = sdp.split("\nm=").filter { it.startsWith("video") }.mapNotNull { Regex("a=mid:(\\S+)").find(it)?.groupValues?.get(1) }
 
     private fun handleIce(from: String, c: JSONObject) {
         val cand = IceCandidate(c.optString("sdpMid"), c.optInt("sdpMLineIndex"), c.optString("candidate"))
@@ -511,10 +619,11 @@ class CallManager(
     }
 
     private fun closePc(uid: String) {
-        videoSenders.remove(uid)
+        videoSenders.remove(uid); faceSenders.remove(uid); relayed.remove(uid)
         iceReady.remove(uid)
         outIce.remove(uid)
         peers[uid]?.video?.value = null
+        peers[uid]?.face?.value = null
         pcs.remove(uid)?.let { pc ->
             scope.launch {
                 delay(400) // let the UI detach renderers first
@@ -525,6 +634,8 @@ class CallManager(
 
     private fun closePeer(uid: String) {
         watchdogs.remove(uid)?.cancel()
+        away.remove(uid)?.cancel()
+        metas.remove(uid)
         pendingIce.remove(uid)
         closePc(uid)
         peers.remove(uid)
@@ -545,7 +656,11 @@ class CallManager(
         }
         override fun onTrack(transceiver: RtpTransceiver) {
             val t = transceiver.receiver.track()
-            if (t is VideoTrack) scope.launch { if (current()) peers[uid]?.video?.value = t }
+            if (t !is VideoTrack) return
+            // the second picture is the face of someone who is sharing a screen
+            val face = (videoMids[uid]?.indexOf(transceiver.mid) ?: 0) > 0
+            if (face && faceSenders[uid] == null && pc != null) { transceiver.direction = RtpTransceiver.RtpTransceiverDirection.SEND_RECV; faceSenders[uid] = transceiver.sender }
+            scope.launch { if (current()) peers[uid]?.let { if (face) it.face.value = t else it.video.value = t } }
         }
         override fun onConnectionChange(newState: PeerConnection.PeerConnectionState) {
             scope.launch {
@@ -558,6 +673,7 @@ class CallManager(
                         p.connected.value = true; p.conn.value = "connected"
                         retries[uid] = 0
                         watchdogs.remove(uid)?.cancel()
+                        pc?.let { checkRoute(uid, it) }
                     }
                     PeerConnection.PeerConnectionState.FAILED -> {
                         p.connected.value = false
@@ -566,7 +682,7 @@ class CallManager(
                     PeerConnection.PeerConnectionState.DISCONNECTED -> {
                         p.connected.value = false; p.conn.value = "connecting"
                         val mine = pc
-                        delay(6000)
+                        delay(4000)
                         if (pcs[uid] === mine && mine?.connectionState() != PeerConnection.PeerConnectionState.CONNECTED) onPeerFailed(uid)
                     }
                     else -> {}
@@ -602,7 +718,10 @@ class CallManager(
         }
         kotlinx.coroutines.runBlocking { try { kotlinx.coroutines.withTimeout(1500) { Diag.flush() } } catch (_: Exception) {} }
         if (current === this) current = null
+        peers.keys.forEach { signal(it, "bye") {} }
+        netWatch?.let { try { (ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it) } catch (_: Exception) {} }; netWatch = null
         channel?.close(); channel = null
+        away.values.forEach { it.cancel() }; away.clear(); faceSenders.clear()
         watchdogs.values.forEach { it.cancel() }; watchdogs.clear()
         pcs.keys.toList().forEach { uid -> videoSenders.remove(uid); pcs.remove(uid)?.let { try { it.dispose() } catch (_: Exception) {} } }
         peers.clear()

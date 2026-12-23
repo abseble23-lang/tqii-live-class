@@ -82,7 +82,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
-          name: TQII v1.0.${{ github.run_number }}
+          # Versions up to 1.0.31 show this title in their update window; installs from before 25 Nov 2026 (other signing key) must be removed once.
+          name: "TQII v1.0.${{ github.run_number }}। ইনস্টল না হলে পুরোনো অ্যাপটি মুছে talimulquraninstitute.com/live-app থেকে নতুন করে নামান।"
           body: |
             TQII Live Class (teachers & students): TQII-Live-Class.apk
             TQII Admin (administrators): TQII-Admin.apk

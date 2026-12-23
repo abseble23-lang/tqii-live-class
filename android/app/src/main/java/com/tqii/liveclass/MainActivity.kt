@@ -109,48 +109,84 @@ class MainActivity : ComponentActivity() {
         startActivity(CallActivity.intent(this, callId, null, null, title, outgoing, office = true, meet = meet, camera = camera))
 }
 
+/** Looks for a new version every time the app comes to the front (and every half hour while open), not only on a fresh start. */
 @Composable
 fun UpdateDialog() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var update by remember { mutableStateOf<Updater.Update?>(null) }
+    var hiddenAt by remember { mutableLongStateOf(0L) } // "Later" keeps the window away for an hour
     var progress by remember { mutableIntStateOf(-1) }
     var msg by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) { update = Updater.check(ctx) }
+    var waiting by remember { mutableStateOf(false) } // the person is in the phone's "allow installing" setting
+
+    fun start(u: Updater.Update) {
+        if (progress >= 0) return
+        msg = ""
+        if (!Updater.ensureInstallPermission(ctx)) { waiting = true; msg = L.t("allowInstall"); return }
+        waiting = false
+        progress = 0
+        scope.launch {
+            try { Updater.install(ctx, Updater.download(ctx, u) { progress = it }) } catch (e: Exception) { msg = L.t("updateFailed") }
+            progress = -1
+        }
+    }
+
+    WhileOpen(30 * 60_000L) {
+        if (hiddenAt > 0 && android.os.SystemClock.elapsedRealtime() - hiddenAt > 60 * 60_000L) hiddenAt = 0
+        val known = update
+        // back from the setting with the permission given: go on without another press
+        if (known != null && waiting && Updater.mayInstall(ctx)) { start(known); return@WhileOpen }
+        if (progress >= 0) return@WhileOpen
+        for (pause in listOf(5_000L, 20_000L, 60_000L, 0L)) {
+            val f = Updater.check(ctx)
+            if (f is Updater.Found.New) { if (progress < 0) update = f.update; break }
+            if (f is Updater.Found.UpToDate) { update = null; break }
+            delay(pause)
+        }
+    }
+    LaunchedEffect(Updater.asked) {
+        if (Updater.asked == 0) return@LaunchedEffect
+        val text = when (val f = Updater.check(ctx)) {
+            is Updater.Found.New -> { update = f.update; hiddenAt = 0; return@LaunchedEffect }
+            Updater.Found.UpToDate -> tr("আপনার অ্যাপটি সর্বশেষ সংস্করণেই আছে", "You already have the latest version")
+            Updater.Found.NoAnswer -> L.t("netError")
+        }
+        android.widget.Toast.makeText(ctx, text, android.widget.Toast.LENGTH_LONG).show()
+    }
+
     val u = update ?: return
+    if (hiddenAt > 0) return
+    fun later() { hiddenAt = android.os.SystemClock.elapsedRealtime(); msg = ""; waiting = false }
     AlertDialog(
-        onDismissRequest = { if (progress < 0) update = null },
+        onDismissRequest = { if (progress < 0) later() },
+        properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = false),
         containerColor = Color.White,
         icon = { Logo(56.dp) },
         title = { Text(L.t("updateTitle"), fontWeight = FontWeight.Bold) },
         text = {
             Column {
                 Text(L.t("updateMsg"), color = Muted)
-                Text(u.name, color = BlueDeep, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                Text("${L.t("version")} ${num("1.0.${u.versionCode}")}", color = BlueDeep, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                 if (progress >= 0) {
                     Spacer(Modifier.height(14.dp))
                     LinearProgressIndicator(progress = { progress / 100f }, color = Blue, trackColor = BlueSoft, modifier = Modifier.fillMaxWidth())
-                    Text("${L.t("downloading")} $progress%", fontSize = 12.sp, color = Muted, modifier = Modifier.padding(top = 4.dp))
+                    Text(tr("ডাউনলোড হচ্ছে", "Downloading") + " ${num(progress)}%", fontSize = 12.sp, color = Muted, modifier = Modifier.padding(top = 4.dp))
                 }
                 if (msg.isNotEmpty()) Text(msg, color = LiveRed, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
             }
         },
-        confirmButton = {
-            MainButton(L.t("updateNow"), Modifier.width(150.dp), enabled = progress < 0) {
-                msg = ""
-                if (!Updater.ensureInstallPermission(ctx)) { msg = L.t("allowInstall"); return@MainButton }
-                progress = 0
-                scope.launch {
-                    try {
-                        val f = Updater.download(ctx, u) { progress = it }
-                        Updater.install(ctx, f)
-                    } catch (e: Exception) { msg = L.t("updateFailed") }
-                    progress = -1
-                }
-            }
-        },
-        dismissButton = { if (progress < 0) TextButton(onClick = { update = null }) { Text(L.t("later"), color = Muted) } }
+        confirmButton = { MainButton(L.t("updateNow"), Modifier.width(150.dp), enabled = progress < 0) { start(u) } },
+        dismissButton = { if (progress < 0) TextButton(onClick = { later() }) { Text(L.t("later"), color = Muted) } }
     )
+}
+
+/** "Version 1.0.31 · Check for update" at the foot of the settings. */
+@Composable
+fun VersionLine(modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    Text("${L.t("version")} ${num("1.0." + Updater.currentVersion(ctx))} · " + tr("নতুন আপডেট দেখুন", "Check for update"), color = BlueDeep, fontSize = 13.sp,
+        modifier = modifier.clickable { Updater.asked++ }.padding(vertical = 10.dp, horizontal = 6.dp))
 }
 
 @Composable

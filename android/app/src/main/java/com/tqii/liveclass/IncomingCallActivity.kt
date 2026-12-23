@@ -55,6 +55,12 @@ class IncomingCallActivity : ComponentActivity() {
         handle(intent)
     }
 
+    /** The volume keys silence the ringtone, like in a phone call. */
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
+        if (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP) { Ringer.mute(this); return true }
+        return super.onKeyDown(keyCode, event)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)

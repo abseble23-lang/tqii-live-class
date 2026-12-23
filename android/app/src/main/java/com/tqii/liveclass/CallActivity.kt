@@ -37,6 +37,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -406,19 +408,20 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
             }
         }
 
-        // control bar
+        // control bar; on a narrow phone the buttons stand closer, so that the red one keeps its full size
+        val each = if (LocalConfiguration.current.screenWidthDp < 360) 47.dp else 56.dp
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top
         ) {
-            CtrlButton(if (m.micOn.value) Icons.Rounded.Mic else Icons.Rounded.MicOff, L.t("mic"), active = m.micOn.value) { m.toggleMic() }
-            CtrlButton(if (m.camOn.value) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff, L.t("camera"), active = m.camOn.value) { m.toggleCam() }
+            CtrlButton(if (m.micOn.value) Icons.Rounded.Mic else Icons.Rounded.MicOff, L.t("mic"), active = m.micOn.value, width = each) { m.toggleMic() }
+            CtrlButton(if (m.camOn.value) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff, L.t("camera"), active = m.camOn.value, width = each) { m.toggleCam() }
             CtrlButton(if (m.sharing.value) Icons.Rounded.StopScreenShare else Icons.Rounded.ScreenShare,
-                if (m.sharing.value) L.t("stopShare") else L.t("share"), active = true, highlight = m.sharing.value) { onShare() }
-            if (!m.office) CtrlButton(Icons.AutoMirrored.Rounded.Chat, L.t("chat"), active = true, badge = m.unread.value) {
+                if (m.sharing.value) L.t("stopShare") else L.t("share"), active = true, highlight = m.sharing.value, width = each) { onShare() }
+            if (!m.office) CtrlButton(Icons.AutoMirrored.Rounded.Chat, L.t("chat"), active = true, badge = m.unread.value, width = each) {
                 chatOpen = true; m.chatOpen = true; m.unread.value = 0
             }
-            CtrlButton(Icons.Rounded.MoreHoriz, L.t("more"), active = true, highlight = moreOpen) { moreOpen = !moreOpen }
+            CtrlButton(Icons.Rounded.MoreHoriz, L.t("more"), active = true, highlight = moreOpen, width = each) { moreOpen = !moreOpen }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
                     Modifier.size(width = 60.dp, height = 48.dp).clip(RoundedCornerShape(24.dp)).background(LiveRed).clickable { confirmEnd = true },
@@ -489,11 +492,11 @@ fun PillAction(icon: ImageVector, label: String, on: Boolean = false, onClick: (
 }
 
 @Composable
-fun CtrlButton(icon: ImageVector, label: String, active: Boolean, highlight: Boolean = false, badge: Int = 0, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(56.dp)) {
+fun CtrlButton(icon: ImageVector, label: String, active: Boolean, highlight: Boolean = false, badge: Int = 0, width: Dp = 56.dp, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(width)) {
         Box {
             Box(
-                Modifier.size(48.dp).clip(CircleShape)
+                Modifier.size(minOf(48.dp, width - 2.dp)).clip(CircleShape)
                     .background(if (highlight) Blue else if (active) Navy3 else Mist)
                     .clickable(onClick = onClick),
                 contentAlignment = Alignment.Center

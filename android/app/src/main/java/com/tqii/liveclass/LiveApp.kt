@@ -418,7 +418,7 @@ fun ProfileTab(d: LiveData, nav: Nav) {
             LanguageRow()
             SettingRow(Icons.AutoMirrored.Rounded.Logout, L.t("logout"), danger = true, onClick = nav.logout)
             p?.str("whatsapp")?.let { Text(tr("প্রশ্ন বা পরিবর্তনের জন্য অফিস: ", "Questions or changes, office: ") + it, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }
-            Text("${L.t("version")} ${num("1.0." + Updater.currentVersion(ctx))}", color = Muted, fontSize = 12.sp)
+            VersionLine()
         }
     }
 }

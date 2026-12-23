@@ -61,6 +61,11 @@ class CallManager(
     val callId: String,
     val teacherId: String,
     val studentId: String,
+    /** A call with the main admin (no class, no class report). */
+    val office: Boolean = false,
+    /** An interview: a guest came in by link. It stays open until the main admin ends it. */
+    val meet: Boolean = false,
+    withCamera: Boolean = true,
 ) : RtChannel.Listener {
 
     companion object { var current: CallManager? = null }
@@ -68,19 +73,19 @@ class CallManager(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     val myId: String = Api.userId ?: ""
     val myName: String = Api.me?.name ?: ""
-    val isTeacher: Boolean = Api.me?.teacherId == teacherId
-    val isStudent: Boolean = Api.me?.studentId == studentId
+    val isTeacher: Boolean = if (office) Api.me?.isTeacher == true && Api.me?.isSuper != true else Api.me?.teacherId == teacherId
+    val isStudent: Boolean = if (office) Api.me?.isStudent == true && Api.me?.isSuper != true else Api.me?.studentId == studentId
     /** what the server says about this call: ringing | active | ended | missed | declined | cancelled | full */
     val callStatus = mutableStateOf("ringing")
     var callerIsMe = false
-    val canEndAll: Boolean get() = isTeacher || Api.me?.canJoinAny == true
+    val canEndAll: Boolean get() = if (office) meet && Api.me?.isSuper == true else isTeacher || Api.me?.canJoinAny == true
 
     // ---- UI state ----
     val peers = mutableStateMapOf<String, PeerState>()
     val messages = mutableStateListOf<ChatMsg>()
     val names = mutableStateMapOf<String, String>()
     val micOn = mutableStateOf(true)
-    val camOn = mutableStateOf(true)
+    val camOn = mutableStateOf(withCamera)
     val sharing = mutableStateOf(false)
     val frontCamera = mutableStateOf(true)
     val connected = mutableStateOf(false)
@@ -148,20 +153,20 @@ class CallManager(
             names[myId] = myName
             iceServers = Api.iceServers()
             Diag.log("ice servers: " + iceServers.joinToString { it.urls.joinToString("|") + (if (it.username.isNullOrEmpty()) "" else "(auth)") })
-            try {
+            if (!office) try {
                 messages.addAll(Api.messages(teacherId, studentId))
             } catch (_: Exception) {}
             val role = if (isTeacher) "teacher" else if (isStudent) "student" else "admin"
             val presence = JSONObject().put("uid", myId).put("name", myName).put("role", role)
             channel = RtChannel(
-                "live-call:$callId", presence,
-                listOf(PgListen("live_calls", "UPDATE", "id=eq.$callId"), PgListen("live_messages", "INSERT", "teacher_id=eq.$teacherId")),
+                if (office) "office-call:$callId" else "live-call:$callId", presence,
+                if (office) emptyList() else listOf(PgListen("live_calls", "UPDATE", "id=eq.$callId"), PgListen("live_messages", "INSERT", "teacher_id=eq.$teacherId")),
                 this@CallManager
             ).also { it.connect() }
             heartbeatJob = scope.launch {
                 while (true) {
                     try {
-                        val r = Api.heartbeat(callId)
+                        val r = if (office) Site.heartbeat(callId) else Api.heartbeat(callId)
                         val st = r.optString("status")
                         if (st.isNotBlank()) onServerStatus(st)
                     } catch (e: Exception) { Log.w("Call", "heartbeat", e) }
@@ -206,7 +211,7 @@ class CallManager(
         val source = factory.createVideoSource(false)
         source.setVideoProcessor(bgProcessor)
         capturer.initialize(helper, ctx, source.capturerObserver)
-        capturer.startCapture(640, 480, 24)
+        if (camOn.value) capturer.startCapture(640, 480, 24)
         camCapturer = capturer; camHelper = helper; camSource = source
         val track = factory.createVideoTrack("video0", source)
         track.setEnabled(camOn.value)
@@ -293,7 +298,7 @@ class CallManager(
     fun endForAll() {
         scope.launch {
             channel?.broadcast("end", JSONObject().put("from", myId))
-            try { Api.endCall(callId) } catch (e: Exception) { Log.w("Call", "end", e) }
+            try { if (meet) Site.meetEndByCall(callId) else Api.endCall(callId) } catch (e: Exception) { Log.w("Call", "end", e) }
             ended.value = true
         }
     }
@@ -347,6 +352,7 @@ class CallManager(
                 p.cam.value = payload.optBoolean("cam", true)
                 p.sharing.value = payload.optBoolean("sharing", false)
             }
+            "status" -> payload.optString("status").takeIf { it.isNotBlank() }?.let { onServerStatus(it) }
             "end" -> ended.value = true
         }
     }
@@ -572,7 +578,7 @@ class CallManager(
         val id = callId
         val ringingByMe = callStatus.value == "ringing"
         CoroutineScope(Dispatchers.IO).launch {
-            try { if (ringingByMe) Api.rejectCall(id) else Api.leaveCall(id) } catch (_: Exception) {}
+            try { if (office) Site.leave(id) else if (ringingByMe) Api.rejectCall(id) else Api.leaveCall(id) } catch (_: Exception) {}
         }
         kotlinx.coroutines.runBlocking { try { kotlinx.coroutines.withTimeout(1500) { Diag.flush() } } catch (_: Exception) {} }
         if (current === this) current = null

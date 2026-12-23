@@ -22,7 +22,9 @@ import kotlinx.coroutines.tasks.await
 /** Incoming call data, from a push or from the realtime inbox. */
 data class IncomingCall(
     val callId: String, val teacherId: String, val studentId: String,
-    val callerName: String, val teacherName: String, val studentName: String
+    val callerName: String, val teacherName: String, val studentName: String,
+    /** A call with the main admin, not a class. */
+    val office: Boolean = false
 )
 
 object Push {
@@ -76,6 +78,8 @@ object Push {
         synchronized(shown) { if (!shown.add(c.callId)) return }
         val me = Api.me
         val other = when {
+            c.office && me?.isSuper != true -> tr("প্রধান অ্যাডমিন", "Main admin")
+            c.office -> c.callerName
             me?.studentId == c.studentId -> c.teacherName
             me?.teacherId == c.teacherId -> c.studentName
             else -> c.callerName
@@ -83,7 +87,7 @@ object Push {
         fun intent(action: String) = Intent(ctx, IncomingCallActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra("action", action).putExtra("callId", c.callId).putExtra("teacherId", c.teacherId)
-            .putExtra("studentId", c.studentId).putExtra("name", other)
+            .putExtra("studentId", c.studentId).putExtra("name", other).putExtra("office", c.office)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val full = PendingIntent.getActivity(ctx, ringId(c.callId), intent("show"), flags)
         val accept = PendingIntent.getActivity(ctx, ringId(c.callId) + 1, intent("accept"), flags)
@@ -92,7 +96,8 @@ object Push {
         val n = Notification.Builder(ctx, Config.RING_CHANNEL)
             .setSmallIcon(android.R.drawable.sym_call_incoming)
             .setContentTitle(other)
-            .setContentText(L.t("incomingCall"))
+            .setContentText(if (c.office) tr("কল আসছে", "Incoming call") else L.t("incomingCall"))
+            .setColor(0xFF2563EB.toInt())
             .setCategory(Notification.CATEGORY_CALL)
             .setFullScreenIntent(full, true)
             .setContentIntent(full)
@@ -134,6 +139,23 @@ object Push {
         } catch (_: SecurityException) {}
     }
 
+    /** A notification that opens one place of the app ("office:<person>", "group:<id>", "alerts", "meet:<call>"). */
+    fun showNote(ctx: Context, open: String, title: String, text: String) {
+        if (App.foreground && Live.openChat == open) return
+        val id = 14000 + (open.hashCode() and 0xFFF)
+        val tap = PendingIntent.getActivity(
+            ctx, id, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("open", open),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val n = Notification.Builder(ctx, Config.MSG_CHANNEL)
+            .setSmallIcon(android.R.drawable.sym_action_chat).setColor(0xFF2563EB.toInt())
+            .setContentTitle(title).setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
+            .setAutoCancel(true).setContentIntent(tap).build()
+        try { ctx.getSystemService(NotificationManager::class.java).notify(id, n) } catch (_: SecurityException) {}
+    }
+
+    fun clearNote(ctx: Context, open: String) = ctx.getSystemService(NotificationManager::class.java).cancel(14000 + (open.hashCode() and 0xFFF))
+
     fun canFullScreen(ctx: Context): Boolean =
         Build.VERSION.SDK_INT < 34 || ctx.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
 
@@ -159,6 +181,30 @@ class PushService : FirebaseMessagingService() {
             )
             "call_end" -> d["call_id"]?.let { Push.cancelRing(applicationContext, it) }
             "message" -> Push.showMessage(applicationContext, d)
+            "office_call" -> if (d["status"] == "ringing" || d["status"] == null) Push.showIncoming(
+                applicationContext, IncomingCall(d["call_id"] ?: return, "", "", d["name"] ?: "", "", "", office = true)
+            )
+            "office_call_end" -> d["call_id"]?.let { Push.cancelRing(applicationContext, it) }
+            "office_message" -> {
+                Live.office++
+                Push.showNote(applicationContext, "office:" + (d["peer"] ?: ""),
+                    if (d["from_office"] == "true") tr("প্রধান অ্যাডমিন", "Main admin") else d["sender_name"] ?: "TQII", d["text"] ?: "")
+            }
+            "group_post" -> {
+                Live.group++
+                Push.showNote(applicationContext, "group:" + (d["group"] ?: ""), d["group_name"] ?: "TQII",
+                    (if (d["notice"] == "true") tr("নোটিশ: ", "Notice: ") else "") + (d["text"] ?: ""))
+            }
+            "class_alert" -> {
+                Live.alerts++
+                Push.showNote(applicationContext, "alerts",
+                    if (d["kind"] == "call") tr("ক্লাসের সময়ের বাইরে কল", "Call outside class time") else tr("ক্লাসের সময়ের বাইরে মেসেজ", "Message outside class time"),
+                    (d["teacher_name"] ?: "") + " ↔ " + (d["student_name"] ?: ""))
+            }
+            "meet_joined" -> {
+                Live.calls++
+                Push.showNote(applicationContext, "meet:" + (d["call_id"] ?: ""), tr("ইন্টারভিউ", "Interview"), (d["name"] ?: "") + tr(" মিটিংয়ে ঢুকেছেন", " joined the meeting"))
+            }
         }
     }
 }

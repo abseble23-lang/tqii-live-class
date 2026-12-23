@@ -43,7 +43,7 @@ jobs:
             sleep 30
             adb logcat -c
             adb shell am instrument -w ${{ matrix.pkg }}.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt
-            adb logcat -d -s UpdateTest AndroidRuntime | tail -80
+            adb logcat -d -s UpdateTest AndroidRuntime:E | tail -80
             mkdir -p shots && (adb pull /data/local/tmp shots || true)
             grep -q "^OK (" result.txt
       - uses: actions/upload-artifact@v4

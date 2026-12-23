@@ -307,7 +307,7 @@ private fun AdminTalk(d: AdminData, nav: AdminNav, first: Int = 0) {
                     }
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        MainButton(tr("মেসেজ পাঠান", "Send message"), Modifier.weight(1.5f), icon = Icons.AutoMirrored.Rounded.Send) { nav.open(Go("group", id)) }
+                        MainButton(tr("মেসেজ পাঠান", "Send message"), Modifier.weight(2.2f), icon = Icons.AutoMirrored.Rounded.Send) { nav.open(Go("group", id)) }
                         SoftButton(tr("সদস্য", "Members"), Modifier.weight(1f)) { nav.open(Go("groupEdit", id)) }
                     }
                 }
@@ -454,7 +454,7 @@ private fun InterviewPage(nav: AdminNav) {
                         (act.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("TQII", m.link))
                         nav.say(tr("লিংক কপি হয়েছে", "Link copied"))
                     }
-                    SoftButton(tr("মুছে ফেলুন", "Delete"), Modifier.weight(1f), Icons.Rounded.DeleteOutline, LiveRed) { ask = m }
+                    SoftButton(tr("মুছুন", "Delete"), Modifier.weight(1f), Icons.Rounded.DeleteOutline, LiveRed) { ask = m }
                 }
             }
         }

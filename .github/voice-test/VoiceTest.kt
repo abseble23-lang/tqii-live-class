@@ -178,7 +178,8 @@ class VoiceTest {
     @Test fun classStudentFirst() = meet("z", "a")
 
     @Test fun twoLinesOfOnePerson() {
-        fun o(s: String) = org.json.JSONObject(s); val p = Present()
+        fun o(s: String) = org.json.JSONObject(s)
+        val p = Present()
         p.state(o("""{"me":{"metas":[{"phx_ref":"1"}]},"b":{"metas":[{"phx_ref":"2","name":"B"}]}}"""))
         p.diff(o("""{"joins":{"b":{"metas":[{"phx_ref":"3","name":"B"}]}},"leaves":{}}"""))
         p.diff(o("""{"joins":{},"leaves":{"b":{"metas":[{"phx_ref":"2","name":"B"}]}}}""")); assertTrue("still here", "b" in p.now())

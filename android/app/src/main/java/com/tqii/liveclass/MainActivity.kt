@@ -171,7 +171,7 @@ fun UpdateDialog() {
                 if (progress >= 0) {
                     Spacer(Modifier.height(14.dp))
                     LinearProgressIndicator(progress = { progress / 100f }, color = Blue, trackColor = BlueSoft, modifier = Modifier.fillMaxWidth())
-                    Text("${L.t("downloading")} ${num(progress)}%", fontSize = 12.sp, color = Muted, modifier = Modifier.padding(top = 4.dp))
+                    Text(tr("ডাউনলোড হচ্ছে", "Downloading") + " ${num(progress)}%", fontSize = 12.sp, color = Muted, modifier = Modifier.padding(top = 4.dp))
                 }
                 if (msg.isNotEmpty()) Text(msg, color = LiveRed, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
             }

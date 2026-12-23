@@ -99,7 +99,7 @@ fun TeacherHome(d: LiveData, nav: Nav, busy: String?) {
                 GridTile(Icons.Rounded.CardGiftcard, tr("ট্রায়াল ক্লাস", "Trial class"), ToneBlue, w, p?.rows("trials")?.count { it.optBoolean("upcoming") } ?: 0) { nav.open(Go("trials")) }
             }
             val key = todayKey()
-            val list = d.contacts.filter { d.mine(it) && (key in it.classDays || d.active.any { a -> a.studentId == it.studentId }) }.sortedBy { it.classTime ?: "99" }
+            val list = d.contacts.filter { d.mine(it) && ((it.status == "active" && key in it.classDays) || d.active.any { a -> a.studentId == it.studentId }) }.sortedBy { it.classTime ?: "99" }
             SectionTitle(L.t("todayClasses")) { if (list.isNotEmpty()) Pill(people(list.size)) }
             if (d.loading) Loading()
             else if (list.isEmpty()) AppCard {

@@ -192,6 +192,8 @@ class PushService : FirebaseMessagingService() {
             )
             "call_end" -> d["call_id"]?.let { Push.cancelRing(applicationContext, it) }
             "message" -> Push.showMessage(applicationContext, d)
+            // the office changed a class time: the alarms follow at once ("test" is what older versions ignore)
+            "schedule", "test" -> if (!BuildConfig.IS_ADMIN) CoroutineScope(Dispatchers.IO).launch { ClassAlarm.sync() }
             "office_call" -> if (d["status"] == "ringing" || d["status"] == null) Push.showIncoming(
                 applicationContext, IncomingCall(d["call_id"] ?: return, "", "", d["name"] ?: "", "", "", office = true)
             )

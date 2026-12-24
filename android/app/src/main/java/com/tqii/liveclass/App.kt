@@ -16,6 +16,7 @@ object Config {
     const val STUDENT_DOMAIN = "students.talimulquraninstitute.vercel.app"
     const val CALL_CHANNEL = "live_call"
     const val RING_CHANNEL = "incoming_call_v2"
+    const val ALARM_CHANNEL = "class_alarm"
     const val MSG_CHANNEL = "chat_messages"
 }
 
@@ -36,6 +37,7 @@ class App : Application() {
         Api.init(this)
         Site.init(this)
         L.init(this)
+        ClassAlarm.init(this)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(Config.CALL_CHANNEL, "Live class", NotificationManager.IMPORTANCE_LOW))
         val ring = NotificationChannel(Config.RING_CHANNEL, "Incoming calls", NotificationManager.IMPORTANCE_HIGH).apply {
@@ -45,6 +47,10 @@ class App : Application() {
             lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
         }
         nm.createNotificationChannel(ring)
+        // AlarmSound plays and vibrates by itself
+        if (!BuildConfig.IS_ADMIN) nm.createNotificationChannel(NotificationChannel(Config.ALARM_CHANNEL, "Class alarm", NotificationManager.IMPORTANCE_HIGH).apply {
+            setSound(null, null); enableVibration(false); lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+        })
         nm.deleteNotificationChannel("incoming_call_v1")
         nm.createNotificationChannel(NotificationChannel(Config.MSG_CHANNEL, "Chat messages", NotificationManager.IMPORTANCE_HIGH))
         Push.init(this)

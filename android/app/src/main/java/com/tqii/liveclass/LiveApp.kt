@@ -60,6 +60,7 @@ class LiveData {
             if (me == null || me?.active == false) { Api.logout(); return false }
             contacts = Api.contacts()
             calls = Api.recentCalls(40)
+            ClassAlarm.save(me, contacts)
             error = ""
         } catch (e: Exception) {
             e.pass()
@@ -114,18 +115,6 @@ fun LiveRoot(onLogout: () -> Unit) {
     LaunchedEffect(d.talk.call) {
         d.talk.call?.let { Push.showIncoming(act.applicationContext, IncomingCall(it.optString("id"), "", "", it.optString("name"), "", "", office = true)) }
     }
-    // opened from a notification
-    LaunchedEffect(act.open, d.contacts, d.talk) {
-        val o = act.open ?: return@LaunchedEffect
-        val p = o.split(":")
-        when (p[0]) {
-            "class" -> if (d.contacts.any { it.teacherId == p[1] && it.studentId == p[2] }) { stack = listOf(Go("chat", p[1], p[2])); act.open = null }
-            "office" -> if (d.kind != "other") { stack = listOf(Go("office")); act.open = null }
-            "group" -> if (d.talk.groups.any { it.optString("id") == p[1] }) { stack = listOf(Go("group", p[1])); act.open = null }
-            else -> act.open = null
-        }
-    }
-
     fun start(c: Contact) {
         if (busy != null) return
         busy = c.studentId
@@ -150,6 +139,20 @@ fun LiveRoot(onLogout: () -> Unit) {
             busy = null
         }
     }
+    // opened from a notification
+    LaunchedEffect(act.open, d.contacts, d.talk, d.loading) {
+        val o = act.open ?: return@LaunchedEffect
+        val p = o.split(":")
+        when (p[0]) {
+            // the class alarm: straight into this student's class
+            "join" -> if (!d.loading) { act.open = null; d.contacts.firstOrNull { it.teacherId == p[1] && it.studentId == p[2] }?.let(::call) }
+            "class" -> if (d.contacts.any { it.teacherId == p[1] && it.studentId == p[2] }) { stack = listOf(Go("chat", p[1], p[2])); act.open = null }
+            "office" -> if (d.kind != "other") { stack = listOf(Go("office")); act.open = null }
+            "group" -> if (d.talk.groups.any { it.optString("id") == p[1] }) { stack = listOf(Go("group", p[1])); act.open = null }
+            else -> act.open = null
+        }
+    }
+
     val logout: () -> Unit = { scope.launch { Api.logout(); onLogout() } }
     val nav = Nav(go, back, { tab = it; stack = emptyList() }, ::call, { go(Go("chat", it.teacherId, it.studentId)) }, ::office, logout)
 
@@ -410,6 +413,7 @@ fun ProfileTab(d: LiveData, nav: Nav) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
             FullScreenBanner()
             if (d.kind == "teacher") {
+                SettingRow(Icons.Rounded.Alarm, tr("ক্লাসের অ্যালার্ম", "Class alarm")) { nav.open(Go("alarms")) }
                 SettingRow(Icons.Rounded.CalendarMonth, tr("আমার সাপ্তাহিক রুটিন", "My weekly routine")) { nav.open(Go("routine")) }
                 SettingRow(Icons.Rounded.Schedule, tr("আমার সময়সূচি", "My free hours")) { nav.open(Go("schedule")) }
                 SettingRow(Icons.Rounded.AccountBalanceWallet, tr("আমার হাদিয়া", "My hadiya")) { nav.open(Go("hadiya")) }

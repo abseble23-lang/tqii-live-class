@@ -81,6 +81,7 @@ fun TeacherHome(d: LiveData, nav: Nav, busy: String?) {
         )
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             FullScreenBanner()
+            AlarmBanner(nav)
             if (d.error.isNotEmpty()) Note(d.error, Tone.BAD)
             else if (d.panelError) Note(tr("কিছু তথ্য এখন আনা যাচ্ছে না। আগেরবারের তথ্য দেখানো হচ্ছে।", "Some information can't be loaded now. Showing what was saved last time."), Tone.WAIT)
             if (holiday != null) Note(tr("আজ ছুটি: ", "Holiday today: ") + holiday, Tone.WAIT)
@@ -289,6 +290,9 @@ fun PickDialog(title: String, options: List<Pair<String, String>>, onClose: () -
 // ---------------- Pages above the tabs ----------------
 @Composable
 fun TeacherPage(kind: String, d: LiveData, nav: Nav) {
+    // kept on the phone, so these open without internet too
+    if (kind == "alarms") { AlarmsPage(nav); return }
+    if (kind == "alarmset") { AlarmSettingsPage(nav); return }
     val p = d.panel
     if (p == null) { Page(tr("শিক্ষক ড্যাশবোর্ড", "Teacher dashboard"), d.me?.name, onBack = nav.back) { item { PanelMissing(d) } }; return }
     when (kind) {

@@ -153,6 +153,7 @@ class CallManager(
 
     fun start() {
         current = this
+        ClassAlarm.begun(if (office) null else studentId)
         Diag.start(ctx, callId)
         Diag.log("start me=$myId teacher=$isTeacher sdk=${Build.VERSION.SDK_INT} model=${Build.MODEL}")
         PeerConnectionFactory.initialize(

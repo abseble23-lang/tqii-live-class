@@ -27,6 +27,17 @@ class PanelTest {
         for (i in 0 until n.childCount) find(n.getChild(i), ok)?.let { return it }
         return null
     }
+    /** Presses "allow" in Android's own permission question, whatever its words are on this version. */
+    private fun allow(): Boolean {
+        ins.uiAutomation.serviceInfo = ins.uiAutomation.serviceInfo
+        for (id in listOf("permission_allow_foreground_only_button", "permission_allow_button")) {
+            var hit: AccessibilityNodeInfo? = null
+            fun go(n: AccessibilityNodeInfo?) { if (n == null) return; if (n.viewIdResourceName?.endsWith(id) == true) hit = n; for (i in 0 until n.childCount) go(n.getChild(i)) }
+            ins.uiAutomation.windows.forEach { go(it.root) }
+            hit?.let { val r = Rect(); it.getBoundsInScreen(r); sh("input tap ${r.centerX()} ${r.centerY()}"); Thread.sleep(1200); return true }
+        }
+        return false
+    }
     private fun tap(what: String, sec: Int = 15, ok: (String) -> Boolean): Boolean = until(sec, "text $what") {
         ins.uiAutomation.serviceInfo = ins.uiAutomation.serviceInfo
         val n = ins.uiAutomation.windows.firstNotNullOfOrNull { find(it.root, ok) }
@@ -49,12 +60,12 @@ class PanelTest {
     }
 
     @Test fun panel() {
-        ins.uiAutomation.serviceInfo = ins.uiAutomation.serviceInfo.apply { flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
+        ins.uiAutomation.serviceInfo = ins.uiAutomation.serviceInfo.apply { flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS }
         ctx.getSharedPreferences("session_web", Context.MODE_PRIVATE).edit().putString("at", "x").putString("rt", "y").putLong("exp", System.currentTimeMillis() + 86_400_000).putString("uid", "u1").commit()
         Api.init(ctx)
         val pkg = ctx.packageName
         sh("am start -n $pkg/com.tqii.liveclass.MainActivity"); Thread.sleep(6000)
-        until(6, "first permission questions") { tap("allow", 3) { it.startsWith("Allow") && "sending" !in it || it == "While using the app" }; "MainActivity" in top() }
+        until(25, "first permission questions") { !allow() && "MainActivity" in top() }
         shot("0-start"); assertTrue("panel tab", tap("manage") { it == "পরিচালনা" })
         assertTrue("page open", until(40, "page") { url().contains("/admin") && js("document.readyState") == "\"complete\"" })
         Thread.sleep(2500); say("page: ${url()}"); shot("1-panel")
@@ -62,7 +73,7 @@ class PanelTest {
         // the microphone and camera inside the page
         js("window.r='wait';navigator.mediaDevices.getUserMedia({audio:true,video:true}).then(s=>{r='ok '+s.getTracks().length;s.getTracks().forEach(t=>t.stop())},e=>{r='no '+e.name});1")
         Thread.sleep(2000); shot("2-ask")
-        until(15, "answer") { js("r").let { it.startsWith("\"ok") || it.startsWith("\"no") } || run { tap("while using", 2) { it.startsWith("While using") }; false } }
+        until(25, "answer") { js("r").let { it.startsWith("\"ok") || it.startsWith("\"no") } || run { allow(); false } }
         say("getUserMedia: ${js("r")}"); assertEquals("\"ok 2\"", js("r"))
 
         for ((k, id, name) in listOf(Triple("office", "00000000-0000-4000-8000-000000000001", "মাহমুদ"), Triple("class", "00000000-0000-4000-8000-000000000002", "সালমান"), Triple("meet", "00000000-0000-4000-8000-000000000003", "ইয়াসিন"))) {

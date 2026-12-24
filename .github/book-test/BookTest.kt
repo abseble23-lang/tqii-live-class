@@ -61,7 +61,7 @@ class BookTest {
     @Test fun inClass() {
         ins.uiAutomation.serviceInfo = ins.uiAutomation.serviceInfo.apply { flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
         login(); val room = Room()
-        fun open(uid: String, y: Int): Pair<CallManager, Paint2> = ui { val m = CallManager(ctx, "00000000-0000-4000-8000-000000000001", "t", "s", office = true, withCamera = false, me = uid) { _, meta, _, l -> Wire(room, uid, meta!!, l) }; m.start(); runCatching { CallManager::class.java.getDeclaredField("myName").let { it.isAccessible = true; it.set(m, if (uid == "a") "উস্তাদ (নমুনা)" else "আব্দুল্লাহ (নমুনা)") } }; val p = Paint2(factory(m), "cam-$uid", y); m.localVideo.value = p.track; m.camOn.value = true; m to p }
+        fun open(uid: String, y: Int): Pair<CallManager, Paint2> = ui { val m = CallManager(ctx, "00000000-0000-4000-8000-000000000001", "t", "s", office = true, withCamera = false, me = uid) { _, meta, _, l -> Wire(room, uid, meta!!, l) }; runCatching { CallManager::class.java.getDeclaredField("myName").let { it.isAccessible = true; it.set(m, if (uid == "a") "উস্তাদ (নমুনা)" else "আব্দুল্লাহ (নমুনা)") } }; m.start(); val p = Paint2(factory(m), "cam-$uid", y); m.localVideo.value = p.track; m.camOn.value = true; m to p }
         val (t, tp) = open("a", 90); val (s, sp) = open("z", 150)
         CallManager.current = t; ui { t.callStatus.value = "active"; s.callStatus.value = "active" }
         val seeT = Eye(); val seeS = Eye(); val hung = HashMap<Eye, VideoTrack>()

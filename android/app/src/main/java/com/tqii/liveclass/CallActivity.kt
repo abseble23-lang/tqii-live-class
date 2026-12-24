@@ -322,7 +322,7 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
                 }
             }
             val open = m.book.value != null
-            Row(
+            if (!m.meet) Row(
                 Modifier.height(42.dp).clip(CircleShape).background(if (open) SolidColor(Color(0x29FFFFFF)) else ToneBlue).clickable { if (open) m.stopShare() else { m.bookFailed.value = false; shelf = true } }.padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

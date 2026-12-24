@@ -76,7 +76,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 data class Go(val kind: String, val id: String = "", val sub: String = "")
 
 class MainActivity : ComponentActivity() {
-    /** Place asked for by a notification: "class:<teacher>:<student>", "office:<person>", "group:<id>", "alerts", "meet:<call>". */
+    /** Place asked for by a notification: "class:<teacher>:<student>", "office:<person>", "group:<id>", "alerts", "meet:<call>", "join:<teacher>:<student>" (class alarm). */
     var open by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -97,7 +97,12 @@ class MainActivity : ComponentActivity() {
     private fun readOpen(i: Intent?) {
         val t = i?.getStringExtra("chatTeacher"); val s = i?.getStringExtra("chatStudent")
         if (t != null && s != null) open = "class:$t:$s"
-        i?.getStringExtra("open")?.let { open = it }
+        i?.getStringExtra("open")?.let {
+            // "join" starts a class, so only right after the button was pressed
+            val old = i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0 || System.currentTimeMillis() - i.getLongExtra("pressed", 0) > 3 * 60_000
+            if (!it.startsWith("join:") || !old) open = it
+            i.removeExtra("open")
+        }
     }
 
     /** Opens the call screen for an existing class call. */

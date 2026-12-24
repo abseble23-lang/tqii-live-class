@@ -341,7 +341,7 @@ fun BookShelf(at: BookAt?, now: Boolean, busy: Pair<String, Int>?, failed: Boole
                                     AsyncImage(b.cover, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                                     state(b)?.let { Box(Modifier.fillMaxSize().background(Color(0xB80D1B3E)), Alignment.Center) { Text(it, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp) } }
                                 }
-                                Text(b.title, color = Ink, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                                Text(b.title, color = Ink, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                             }
                         }
                     }

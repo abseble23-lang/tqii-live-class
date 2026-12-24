@@ -316,17 +316,21 @@ object ClassAlarm {
         ctx, id, Intent(ctx, AlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("action", action),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
-    fun note(ctx: Context, h: AlarmHit): Notification {
-        val b = Notification.Builder(ctx, Config.ALARM_CHANNEL)
+    /** [front]: the alarm screen itself is opened, so no notice may lie over it. */
+    fun note(ctx: Context, h: AlarmHit, front: Boolean = false): Notification {
+        val b = Notification.Builder(ctx, if (front) Config.CALL_CHANNEL else Config.ALARM_CHANNEL)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setColor(0xFF2563EB.toInt())
             .setContentTitle(if (h.quiet) tr("পরের ক্লাসের সময় হয়েছে", "Time for the next class") else tr("ক্লাসের সময় হয়েছে", "It's class time"))
             .setContentText(names(h.items) + ", " + time12(h.items[0].time))
             .setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PUBLIC)
             .setShowWhen(true).setWhen(System.currentTimeMillis())
+        // newer phones hold a service's notice back for ten seconds
+        if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         // during another class only a line at the top, nothing may cover the class
         if (h.quiet) return b.setTimeoutAfter(60_000).build()
         val show = open(ctx, 8811, "show")
-        return b.setOngoing(true).setContentIntent(show).setFullScreenIntent(show, true)
+        if (!front) b.setFullScreenIntent(show, true)
+        return b.setOngoing(true).setContentIntent(show)
             .addAction(Notification.Action.Builder(null, tr("৫ মিনিট পরে", "In 5 minutes"), fire("LATER", h.at)).build())
             .addAction(Notification.Action.Builder(null, tr("জয়েন করুন", "Join"), open(ctx, 8812, if (h.items.size == 1) "join" else "show")).build())
             .build()
@@ -400,9 +404,10 @@ class AlarmService : Service() {
         scope.launch {
             if (!ClassAlarm.ring(kind, at)) { ClassAlarm.hit?.let { show(ClassAlarm.NOTE, ClassAlarm.note(this@AlarmService, it)) } ?: end(); return@launch }
             val h = ClassAlarm.hit ?: return@launch end()
-            show(ClassAlarm.NOTE, ClassAlarm.note(this@AlarmService, h))
             // the app is in front: open the alarm at once
-            if (App.foreground && !h.quiet) try { startActivity(Intent(this@AlarmService, AlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("action", "show")) } catch (_: Exception) {}
+            val front = App.foreground && !h.quiet
+            show(ClassAlarm.NOTE, ClassAlarm.note(this@AlarmService, h, front))
+            if (front) try { startActivity(Intent(this@AlarmService, AlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("action", "show")) } catch (_: Exception) {}
             delay(AlarmSound.RING_MS)
             if (ClassAlarm.hit === h) ClassAlarm.timeUp()
         }

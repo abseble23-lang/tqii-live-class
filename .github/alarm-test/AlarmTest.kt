@@ -140,7 +140,7 @@ class AlarmTest {
         val voice = android.media.AudioTrack.Builder().setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION).build())
             .setAudioFormat(android.media.AudioFormat.Builder().setSampleRate(16000).setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build()).setBufferSizeInBytes(32000).setTransferMode(android.media.AudioTrack.MODE_STATIC).build()
         voice.write(ShortArray(16000), 0, 16000); voice.setLoopPoints(0, 16000, -1); voice.play(); am.mode = AudioManager.MODE_IN_COMMUNICATION
-        assertTrue("notice", until(75, "quiet") { ClassAlarm.hit != null }); Thread.sleep(1500); shot("8-other-class"); say("mode ${am.mode}"); say("in a call: sound=${sounding()} quiet=${ClassAlarm.hit?.quiet}")
+        assertTrue("notice", until(75, "quiet") { ClassAlarm.hit != null }); Thread.sleep(1500); shot("8-other-class"); assertTrue("quiet notice shown", nm.activeNotifications.any { it.id == ClassAlarm.NOTE && it.notification.channelId == Config.ALARM_CHANNEL }); say("mode ${am.mode}"); say("in a call: sound=${sounding()} quiet=${ClassAlarm.hit?.quiet}")
         assertTrue(ClassAlarm.hit!!.quiet); assertFalse("no sound in a call", sounding()); am.mode = AudioManager.MODE_NORMAL; voice.release(); ClassAlarm.finish()
 
     }

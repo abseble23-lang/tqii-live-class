@@ -255,20 +255,20 @@ fun BookStage(b: BookBoard, modifier: Modifier) {
             val (l, t, w, h) = fit(b, size.width, size.height)
             drawIntoCanvas { b.paint(it.nativeCanvas, l, t, w, h) }
         }
-        Row(Modifier.fillMaxWidth().background(Navy).padding(7.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth().background(Navy).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             val part = Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(13.dp))
             Row(part.background(if (b.page > 1) BlueDeep else Navy3).clickable(enabled = b.page > 1) { go(b.page - 1) }, Arrangement.Center, Alignment.CenterVertically) {
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, null, tint = Color.White, modifier = Modifier.size(20.dp))
-                Text(tr("আগের", "Back"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, null, tint = Color.White, modifier = Modifier.size(17.dp))
+                Text(tr("আগের", "Back"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             }
             Box(part.background(Color.White).clickable { jump = "" }, Alignment.Center) {
                 Text("${num(b.page)} / ${num(b.pages)}", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
             Row(part.background(if (b.page < b.pages) BlueDeep else Navy3).clickable(enabled = b.page < b.pages) { go(b.page + 1) }, Arrangement.Center, Alignment.CenterVertically) {
-                Text(tr("পরের", "Next"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                Text(tr("পরের", "Next"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Color.White, modifier = Modifier.size(17.dp))
             }
-            val small = Modifier.size(44.dp).clip(RoundedCornerShape(13.dp))
+            val small = Modifier.size(40.dp, 44.dp).clip(RoundedCornerShape(13.dp))
             Box(small.background(if (b.pen) Color(0xFFFDE047) else Navy3).clickable { b.pen = !b.pen }, Alignment.Center) {
                 Icon(Icons.Rounded.Edit, tr("কলম", "Pen"), tint = if (b.pen) Ink else Color.White, modifier = Modifier.size(21.dp))
             }
@@ -334,7 +334,7 @@ fun BookShelf(at: BookAt?, now: Boolean, busy: Pair<String, Int>?, failed: Boole
                             Text(state(b) ?: tr("খুলুন", "Open"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.clip(CircleShape).background(BlueDeep).padding(horizontal = 18.dp, vertical = 9.dp))
                         }
                     }
-                    LazyVerticalGrid(GridCells.Adaptive(100.dp), Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+                    LazyVerticalGrid(GridCells.Fixed(if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600) 3 else 6), Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
                         items(list, key = { it.key }) { b ->
                             Column(Modifier.clickable(enabled = busy == null) { onOpen(b, 1) }, horizontalAlignment = Alignment.CenterHorizontally) {
                                 Box(Modifier.fillMaxWidth().aspectRatio(5f / 7f).clip(RoundedCornerShape(12.dp)).background(Navy3), Alignment.Center) {

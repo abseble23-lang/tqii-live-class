@@ -61,7 +61,7 @@ class BookTest {
     @Test fun inClass() {
         ins.uiAutomation.serviceInfo = ins.uiAutomation.serviceInfo.apply { flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
         login(); val room = Room()
-        fun open(uid: String, y: Int): Pair<CallManager, Paint2> = ui { val m = CallManager(ctx, "00000000-0000-4000-8000-000000000001", "t", "s", office = true, withCamera = false, me = uid) { _, meta, _, l -> Wire(room, uid, meta!!, l) }; m.start(); val p = Paint2(factory(m), "cam-$uid", y); m.localVideo.value = p.track; m.camOn.value = true; m to p }
+        fun open(uid: String, y: Int): Pair<CallManager, Paint2> = ui { val m = CallManager(ctx, "00000000-0000-4000-8000-000000000001", "t", "s", office = true, withCamera = false, me = uid) { _, meta, _, l -> Wire(room, uid, meta!!, l) }; m.start(); runCatching { CallManager::class.java.getDeclaredField("myName").let { it.isAccessible = true; it.set(m, if (uid == "a") "উস্তাদ (নমুনা)" else "আব্দুল্লাহ (নমুনা)") } }; val p = Paint2(factory(m), "cam-$uid", y); m.localVideo.value = p.track; m.camOn.value = true; m to p }
         val (t, tp) = open("a", 90); val (s, sp) = open("z", 150)
         CallManager.current = t; ui { t.callStatus.value = "active"; s.callStatus.value = "active" }
         val seeT = Eye(); val seeS = Eye(); val hung = HashMap<Eye, VideoTrack>()
@@ -77,12 +77,13 @@ class BookTest {
             tap("পরের"); tap("পরের"); until("page 3", 5000) { s.peers["a"]?.book?.value?.page == 3 }; Thread.sleep(2500)
             val clean = red(seeT.take()); tap("কলম"); val dm = ctx.resources.displayMetrics
             for (i in 0..2) sh("input swipe ${dm.widthPixels * 3 / 10} ${dm.heightPixels * (45 + i * 5) / 100} ${dm.widthPixels * 7 / 10} ${dm.heightPixels * (45 + i * 5) / 100} 400"); Thread.sleep(3000)
-            shot("3-teacher"); val marked = seeT.take(); save(marked, "4-student-gets", 700); say("red before $clean, after ${red(marked)}"); assertTrue(red(marked) > clean + 300)
+            shot("3-teacher"); sh("settings put system accelerometer_rotation 0"); sh("settings put system user_rotation 1"); Thread.sleep(2500); shot("3b-wide"); sh("settings put system user_rotation 0"); Thread.sleep(2500); val marked = seeT.take(); save(marked, "4-student-gets", 700); say("red before $clean, after ${red(marked)}"); assertTrue(red(marked) > clean + 300)
             tap("দাগ মুছুন"); Thread.sleep(2500); val wiped = red(seeT.take()); say("red after wiping $wiped"); assertTrue(wiped < clean + 150)
             tap("কলম"); val before = seeT.n; Thread.sleep(3000); say("still page: ${seeT.n - before} pictures in 3 s"); assertTrue(seeT.n - before >= 4)
             sh("input keyevent 4"); Thread.sleep(700); tap("না")
             // the student's own phone, and the student opens the same page
             ui { who = s; CallManager.current = s }; Thread.sleep(2500); shot("5-student")
+            sh("settings put system accelerometer_rotation 0"); sh("settings put system user_rotation 1"); Thread.sleep(2500); shot("5b-wide"); sh("settings put system user_rotation 0"); Thread.sleep(2500)
             tap("বই"); until("now", 15000) { nodes().any { it.text?.contains("এখন পৃষ্ঠা ৩") == true } }; Thread.sleep(800); shot("6-student-list")
             tap("খুলুন"); say("student shows after ${until("student book", 20000) { s.book.value != null }} ms on page ${s.book.value?.page}"); assertEquals(3, s.book.value?.page)
             until("teacher's closes", 5000) { t.book.value == null && !t.sharing.value }; until("teacher sees", 15000) { seeS.h > seeS.w }; Thread.sleep(1200); shot("7-student-shows")

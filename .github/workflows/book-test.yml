@@ -40,6 +40,7 @@ jobs:
           sed -i 's#https://zbyzvzutudyxhecuytzo.supabase.co#http://10.0.2.2:8099#' android/app/src/main/java/com/tqii/liveclass/App.kt
           sed -i 's#const val HOME = "https://talimulquraninstitute.com"#const val HOME = "http://10.0.2.2:8099"#' android/app/src/main/java/com/tqii/liveclass/Site.kt
           sed -i 's#android:allowBackup="false"#android:allowBackup="false" android:usesCleartextTraffic="true"#' android/app/src/main/AndroidManifest.xml
+          mkdir -p android/app/src/debug && echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application><activity android:name="androidx.activity.ComponentActivity" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" /></application></manifest>' > android/app/src/debug/AndroidManifest.xml
           mkdir -p android/app/src/androidTest/java/com/tqii/liveclass && cp .github/book-test/BookTest.kt android/app/src/androidTest/java/com/tqii/liveclass/
       - name: Build
         working-directory: android

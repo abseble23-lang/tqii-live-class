@@ -50,7 +50,8 @@ class BookTest {
         override fun onFrame(f: VideoFrame) { w = f.rotatedWidth; h = f.rotatedHeight; n++; if (!want) return; want = false
             val b = f.buffer.toI420()!!; val W = b.width; val H = b.height; val px = IntArray(W * H)
             for (y in 0 until H) for (x in 0 until W) { val Y = (b.dataY.get(y * b.strideY + x).toInt() and 255) - 16; val U = (b.dataU.get(y / 2 * b.strideU + x / 2).toInt() and 255) - 128; val V = (b.dataV.get(y / 2 * b.strideV + x / 2).toInt() and 255) - 128
-                fun c(v: Double) = v.toInt().coerceIn(0, 255); px[y * W + x] = Color.rgb(c(1.164 * Y + 1.596 * V), c(1.164 * Y - 0.392 * U - 0.813 * V), c(1.164 * Y + 2.017 * U)) }
+                fun c(v: Double): Int { return v.toInt().coerceIn(0, 255) }
+                px[y * W + x] = Color.rgb(c(1.164 * Y + 1.596 * V), c(1.164 * Y - 0.392 * U - 0.813 * V), c(1.164 * Y + 2.017 * U)) }
             b.release(); got = Bitmap.createBitmap(px, W, H, Bitmap.Config.ARGB_8888) }
         fun take(): Bitmap { got = null; want = true; val t = System.currentTimeMillis(); while (got == null && System.currentTimeMillis() - t < 8000) Thread.sleep(50); return got!! } }
     private fun red(b: Bitmap): Int { var n = 0; for (y in 0 until b.height step 2) for (x in 0 until b.width step 2) { val c = b.getPixel(x, y); if (Color.red(c) > 170 && Color.green(c) < 90 && Color.blue(c) < 100) n++ }; return n }

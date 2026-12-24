@@ -49,13 +49,18 @@ class AlarmTest {
         for (i in 0 until n.childCount) find(n.getChild(i), t)?.let { return it }
         return null
     }
+    /** What is on the screen for a screen reader; written down when something is not found. */
+    private fun tree(): String { val o = ArrayList<String>(); fun go(n: AccessibilityNodeInfo?) { if (n == null) return; val t = n.text ?: n.contentDescription; if (t != null || n.isClickable) o += "$t${if (n.isClickable) "*" else ""}"; for (i in 0 until n.childCount) go(n.getChild(i)) }
+        ins.uiAutomation.windows.forEach { go(it.root) }; return o.joinToString(" | ") }
+    private fun gear() { val r = Rect(); ins.uiAutomation.windows.firstNotNullOf { find(it.root, "আজকের অ্যালার্ম") }.getBoundsInScreen(r); val m = ctx.resources.displayMetrics
+        sh("input tap ${m.widthPixels - (33 * m.density).toInt()} ${r.centerY()}"); Thread.sleep(1500) }
     private fun tap(t: String): Boolean {
         val ok = until(12, "text $t") {
             val n = ins.uiAutomation.windows.firstNotNullOfOrNull { find(it.root, t) }
             if (n != null) { val r = Rect(); n.getBoundsInScreen(r); sh("input tap ${r.centerX()} ${r.centerY()}") }
             n != null
         }
-        Thread.sleep(1500); return ok
+        if (!ok) say("on screen: " + tree()); Thread.sleep(1500); return ok
     }
     private val zone = TimeZone.getTimeZone("Asia/Dhaka")
     private fun hhmm(ms: Long) = Calendar.getInstance(zone).run { timeInMillis = ms; "%02d:%02d".format(Locale.US, get(Calendar.HOUR_OF_DAY), get(Calendar.MINUTE)) }
@@ -99,7 +104,7 @@ class AlarmTest {
         sh("am start -n com.tqii.liveclass/com.tqii.liveclass.MainActivity"); Thread.sleep(7000); shot("1-home")
         assertTrue(tap("প্রোফাইল")); shot("2-profile")
         assertTrue(tap("ক্লাসের অ্যালার্ম")); Thread.sleep(800); shot("3-today")
-        assertTrue(tap("সেটিংস খুলুন")); Thread.sleep(800); shot("4-settings")
+        if (!tap("সেটিংস")) gear(); Thread.sleep(800); shot("4-settings")
         // the test button, app in front
         assertTrue(tap("অ্যালার্ম পরীক্ষা করুন")); shot("5-waiting")
         assertTrue("test rings", until(20, "test") { sounding() }); Thread.sleep(2500); say("test: top=${top()}"); shot("6-test")

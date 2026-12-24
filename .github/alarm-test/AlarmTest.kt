@@ -75,7 +75,7 @@ class AlarmTest {
         sh("cmd notification allow_dnd com.tqii.liveclass")
     }
 
-    @Test fun a_whole() {
+    @Test fun a1_data() {
         // ---- database → alarms
         val later = System.currentTimeMillis() + 3 * 3600_000
         db(pupil("s1", "আব্দুল্লাহ", later), pupil("s2", "Maryam Islam", later, "paused"), pupil("s3", "Other", later, teacher = "t2")); sync()
@@ -91,13 +91,15 @@ class AlarmTest {
         assertEquals("a holiday is skipped", nx + 86_400_000, ClassAlarm.next(ClassAlarm.items[0], System.currentTimeMillis()))
         say("voices: " + voices())
 
-        // ---- pages
+    }
+
+    @Test fun a2_pages() {
         val n = System.currentTimeMillis()
         db(pupil("s1", "আব্দুল্লাহ", n + 31 * 60_000), pupil("s2", "মারইয়াম জান্নাতুল ফেরদৌস", n + 121 * 60_000), pupil("s3", "Yusuf Ahmad", n + 200 * 60_000)); sync()
         sh("am start -n com.tqii.liveclass/com.tqii.liveclass.MainActivity"); Thread.sleep(7000); shot("1-home")
         assertTrue(tap("প্রোফাইল")); shot("2-profile")
         assertTrue(tap("ক্লাসের অ্যালার্ম")); Thread.sleep(800); shot("3-today")
-        val gear = tap("সেটিং"); say("gear=$gear"); Thread.sleep(800); shot("4-settings")
+        assertTrue(tap("সেটিংস খুলুন")); Thread.sleep(800); shot("4-settings")
         // the test button, app in front
         assertTrue(tap("অ্যালার্ম পরীক্ষা করুন")); shot("5-waiting")
         assertTrue("test rings", until(20, "test") { sounding() }); Thread.sleep(2500); say("test: top=${top()}"); shot("6-test")
@@ -105,10 +107,13 @@ class AlarmTest {
         assertEquals("a test starts no class", 0, post(JSONObject()).getInt("started"))
         sh("input keyevent 3"); Thread.sleep(1500)
 
-        // ---- phone in the hand, silent, another app in front: notice at the top
+    }
+
+    /** Phone in the hand, silent, another app in front: notice at the top. */
+    @Test fun a3_hand() {
         am.ringerMode = AudioManager.RINGER_MODE_SILENT
         val vol = am.getStreamVolume(AudioManager.STREAM_ALARM); am.setStreamVolume(AudioManager.STREAM_ALARM, 1, 0)
-        var at = minute(12); db(pupil("s1", "আব্দুল্লাহ", at)); sync(); assertFalse(App.foreground)
+        val at = minute(12); db(pupil("s1", "আব্দুল্লাহ", at)); sync(); assertFalse(App.foreground)
         assertTrue("rings on a silent phone", until(75, "hand") { sounding() }); val late = System.currentTimeMillis() - at
         say("rang ${late} ms after the start, volume ${am.getStreamVolume(AudioManager.STREAM_ALARM)}/${am.getStreamMaxVolume(AudioManager.STREAM_ALARM)} service=${service()} top=${top()}")
         assertTrue("in time", late < 9000); assertTrue("service", service()); Thread.sleep(1500); shot("7-hand")
@@ -117,16 +122,22 @@ class AlarmTest {
         assertFalse("sound off", sounding()); assertNull(ClassAlarm.hit); assertTrue("again set", set("AGAIN")); Thread.sleep(800); assertFalse(service()); assertEquals("volume back", 1, am.getStreamVolume(AudioManager.STREAM_ALARM))
         am.setStreamVolume(AudioManager.STREAM_ALARM, vol, 0); am.ringerMode = AudioManager.RINGER_MODE_NORMAL
 
-        // ---- already in class, or in another class
-        at = minute(8); val iso = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'+00:00'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+    }
+
+    /** Already in class, or in another class. */
+    @Test fun a4_busy() {
+        var at = minute(8); val iso = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'+00:00'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
         db(pupil("s4", "ইউসুফ", at), calls = JSONArray().put(JSONObject().put("id", "c9").put("teacher_id", "t1").put("student_id", "s4").put("status", "active").put("created_at", iso.format(Date(at - 180_000))).put("answered_at", iso.format(Date(at - 170_000))))); sync()
         Thread.sleep(maxOf(0, at - System.currentTimeMillis()) + 7000); say("already in class: hit=${ClassAlarm.hit} sound=${sounding()}"); assertNull(ClassAlarm.hit); assertFalse(sounding()); assertFalse(service())
         at = minute(8); db(pupil("s5", "মারইয়াম", at)); sync(); am.mode = AudioManager.MODE_IN_COMMUNICATION
         assertTrue("notice", until(75, "quiet") { ClassAlarm.hit != null }); Thread.sleep(1500); shot("8-other-class"); say("in a call: sound=${sounding()} quiet=${ClassAlarm.hit?.quiet}")
         assertTrue(ClassAlarm.hit!!.quiet); assertFalse("no sound in a call", sounding()); am.mode = AudioManager.MODE_NORMAL; ClassAlarm.finish()
 
-        // ---- no internet, screen off and locked, nobody answers
-        at = minute(20); db(pupil("s1", "আব্দুল্লাহ", at), pupil("s6", "Yusuf Ahmad", at)); sync(); say("voices: " + voices())
+    }
+
+    /** No internet, screen off and locked, nobody answers. */
+    @Test fun a5_locked() {
+        val at = minute(20); db(pupil("s1", "আব্দুল্লাহ", at), pupil("s6", "Yusuf Ahmad", at)); sync(); say("voices: " + voices())
         sh("input keyevent 223"); sh("svc wifi disable"); sh("svc data disable")
         assertTrue("rings locked and offline", until(85, "locked") { sounding() }); Thread.sleep(3000)
         say("locked: after ${System.currentTimeMillis() - at} on=${ctx.getSystemService(PowerManager::class.java).isInteractive} top=${top()}"); shot("9-locked-two")
@@ -134,8 +145,11 @@ class AlarmTest {
         assertTrue("stops after a minute", until(70, "a minute") { ClassAlarm.hit == null }); Thread.sleep(800); assertFalse(sounding()); assertTrue("again set", set("AGAIN"))
         sh("svc wifi enable"); sh("svc data enable"); assertTrue("online", until(60, "net") { try { post(JSONObject()); true } catch (_: Exception) { false } })
 
-        // ---- locked: join
-        at = minute(10); db(pupil("s1", "আব্দুল্লাহ", at)); sync(); sh("input keyevent 223")
+    }
+
+    /** Locked: join. */
+    @Test fun a6_join() {
+        val at = minute(10); db(pupil("s1", "আব্দুল্লাহ", at)); sync(); sh("input keyevent 223")
         assertTrue("rings", until(80, "join") { sounding() }); Thread.sleep(4000); shot("10-locked")
         assertTrue(tap("ক্লাসে জয়েন করুন")); assertTrue("class started", until(25, "class") { post(JSONObject()).getInt("started") == 1 })
         assertFalse("sound off", sounding()); Thread.sleep(3000); shot("11-class"); say("after join: ${top()}"); assertTrue("CallActivity" in top())

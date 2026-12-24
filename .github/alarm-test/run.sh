@@ -3,7 +3,7 @@ P=com.tqii.liveclass; R=0
 t() { adb shell am instrument -w -e class $P.AlarmTest#$1 $P.test/androidx.test.runner.AndroidJUnitRunner | tee r.txt; grep -q "^OK (" r.txt || { echo "FAILED $1"; R=1; }; }
 python3 .github/alarm-test/server.py > /dev/null 2>&1 & S=$!; sleep 1
 adb root; sleep 3; adb wait-for-device; adb logcat -G 8M; adb logcat -c
-t a_whole
+for x in a1_data a2_pages a3_hand a4_busy a5_locked a6_join; do t $x; adb shell input keyevent 224; adb shell wm dismiss-keyguard; adb shell svc wifi enable; adb shell svc data enable; sleep 2; done
 adb logcat -d -s AlarmTest AlarmVoice AlarmSound AlarmService ClassAlarm AndroidRuntime:E | cut -c1-900 | tail -120
 rm -rf shots; adb pull /data/data/$P/files/shots shots
 ring() { # waits until the closed app rings

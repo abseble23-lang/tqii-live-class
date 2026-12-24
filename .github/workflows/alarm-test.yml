@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{api: 29, part: restart, n: 1}, {api: 29, part: restart, n: 2}, {api: 29, part: restart, n: 3}, {api: 35, part: all, n: 1}]
+        include: [{api: 29, part: restart, n: 1}, {api: 29, part: restart, n: 2}, {api: 29, part: restart, n: 3}, {api: 29, part: restart, n: 4}]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

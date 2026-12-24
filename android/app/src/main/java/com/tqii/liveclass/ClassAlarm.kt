@@ -157,6 +157,9 @@ object ClassAlarm {
         if (p.getString("teacher", null) == null) return
         val now = System.currentTimeMillis()
         val am = app.getSystemService(AlarmManager::class.java)
+        // a clock that was set back must not keep the alarms away
+        if (p.getLong("last", 0) > now + 60_000) p.edit().remove("last").apply()
+        if (p.getLong("lastSoon", 0) > now + 2 * SOON) p.edit().remove("lastSoon").apply()
         val from = maxOf(p.getLong("last", 0), now - late)
         val start = items.mapNotNull { next(it, from) }.minOrNull()
         if (start != null) arm("NOW", start, start, clock = true) else am.cancel(fire("NOW", 0))
@@ -395,7 +398,7 @@ class AlarmService : Service() {
         val at = intent.getLongExtra("at", 0)
         awake = awake ?: getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "tqii:alarm").also { it.acquire(100_000) }
         scope.launch {
-            if (!ClassAlarm.ring(kind, at)) { if (ClassAlarm.hit == null) end(); return@launch }
+            if (!ClassAlarm.ring(kind, at)) { ClassAlarm.hit?.let { show(ClassAlarm.NOTE, ClassAlarm.note(this@AlarmService, it)) } ?: end(); return@launch }
             val h = ClassAlarm.hit ?: return@launch end()
             show(ClassAlarm.NOTE, ClassAlarm.note(this@AlarmService, h))
             // the app is in front: open the alarm at once

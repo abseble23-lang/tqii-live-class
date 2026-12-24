@@ -112,7 +112,9 @@ fun AlarmScreen(h: AlarmHit, onJoin: (AlarmItem) -> Unit, onLater: () -> Unit) {
     val one = h.items.singleOrNull()
     val (time, part) = clock(h.items[0].time)
     BoxWithConstraints(Modifier.fillMaxSize().background(DeepGradient)) {
-        val small = maxHeight < 640.dp
+        // everything, the name above all, fits without scrolling also on a short screen
+        val small = maxHeight < 740.dp
+        val face = ((maxHeight - (if (small) 470.dp else 515.dp)) / 1.62f).coerceIn(56.dp, 124.dp)
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp, vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Logo(52.dp); Spacer(Modifier.weight(1f))
@@ -129,11 +131,11 @@ fun AlarmScreen(h: AlarmHit, onJoin: (AlarmItem) -> Unit, onLater: () -> Unit) {
                     Icon(Icons.Rounded.Alarm, null, tint = Sky, modifier = Modifier.size(22.dp)); Spacer(Modifier.width(8.dp))
                     Title(tr("ক্লাসের সময় হয়েছে", "It's class time"), size = 18.sp, color = Sky, maxLines = 1)
                 }
-                Text(time, color = Color.White, fontSize = if (small) 46.sp else 58.sp, fontWeight = FontWeight.Bold, fontFamily = Head, maxLines = 1)
+                Text(time, color = Color.White, fontSize = if (small) 44.sp else 58.sp, fontWeight = FontWeight.Bold, fontFamily = Head, maxLines = 1)
                 Text(part, color = Sky, fontSize = 16.sp)
-                Spacer(Modifier.height(if (small) 12.dp else 26.dp))
+                Spacer(Modifier.height(if (small) 8.dp else 26.dp))
                 if (one != null) {
-                    Rings(one.name, if (small) 84.dp else 124.dp, silent)
+                    Rings(one.name, face, silent)
                     Spacer(Modifier.height(if (small) 10.dp else 22.dp))
                     Title(one.name, size = 27.sp, color = Color.White, align = TextAlign.Center)
                     Text(tr("আপনার শিক্ষার্থী", "Your student"), color = Color(0xB3FFFFFF), fontSize = 15.sp)

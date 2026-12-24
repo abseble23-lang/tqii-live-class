@@ -52,11 +52,12 @@ class AlarmTest {
     /** What is on the screen for a screen reader; written down when something is not found. */
     private fun tree(): String { val o = ArrayList<String>(); fun go(n: AccessibilityNodeInfo?) { if (n == null) return; val t = n.text ?: n.contentDescription; if (t != null || n.isClickable) o += "$t${if (n.isClickable) "*" else ""}"; for (i in 0 until n.childCount) go(n.getChild(i)) }
         ins.uiAutomation.windows.forEach { go(it.root) }; return o.joinToString(" | ") }
-    private fun gear() { val r = Rect(); ins.uiAutomation.windows.firstNotNullOf { find(it.root, "আজকের অ্যালার্ম") }.getBoundsInScreen(r); val m = ctx.resources.displayMetrics
-        sh("input tap ${m.widthPixels - (33 * m.density).toInt()} ${r.centerY()}"); Thread.sleep(1500) }
+    private fun gear() { val w = Rect(); val b = ins.uiAutomation.takeScreenshot()!!; w.set(0, 0, b.width, b.height); sh("input tap ${w.width() * 897 / 1000} ${w.width() * 178 / 1000}"); Thread.sleep(1500) }
+    /** The phone keeps an old copy of the screen for readers; setting the info again throws it away. */
+    private fun fresh() { ins.uiAutomation.serviceInfo = ins.uiAutomation.serviceInfo }
     private fun tap(t: String): Boolean {
         val ok = until(12, "text $t") {
-            val n = ins.uiAutomation.windows.firstNotNullOfOrNull { find(it.root, t) }
+            fresh(); val n = ins.uiAutomation.windows.firstNotNullOfOrNull { find(it.root, t) }
             if (n != null) { val r = Rect(); n.getBoundsInScreen(r); sh("input tap ${r.centerX()} ${r.centerY()}") }
             n != null
         }
@@ -134,9 +135,13 @@ class AlarmTest {
         var at = minute(8); val iso = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'+00:00'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
         db(pupil("s4", "ইউসুফ", at), calls = JSONArray().put(JSONObject().put("id", "c9").put("teacher_id", "t1").put("student_id", "s4").put("status", "active").put("created_at", iso.format(Date(at - 180_000))).put("answered_at", iso.format(Date(at - 170_000))))); sync()
         Thread.sleep(maxOf(0, at - System.currentTimeMillis()) + 7000); say("already in class: hit=${ClassAlarm.hit} sound=${sounding()}"); assertNull(ClassAlarm.hit); assertFalse(sounding()); assertFalse(service())
-        at = minute(8); db(pupil("s5", "মারইয়াম", at)); sync(); am.mode = AudioManager.MODE_IN_COMMUNICATION
-        assertTrue("notice", until(75, "quiet") { ClassAlarm.hit != null }); Thread.sleep(1500); shot("8-other-class"); say("in a call: sound=${sounding()} quiet=${ClassAlarm.hit?.quiet}")
-        assertTrue(ClassAlarm.hit!!.quiet); assertFalse("no sound in a call", sounding()); am.mode = AudioManager.MODE_NORMAL; ClassAlarm.finish()
+        at = minute(8); db(pupil("s5", "মারইয়াম", at)); sync()
+        // a real call plays all the time; without sound the phone ends the call mode after some seconds
+        val voice = android.media.AudioTrack.Builder().setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION).build())
+            .setAudioFormat(android.media.AudioFormat.Builder().setSampleRate(16000).setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build()).setBufferSizeInBytes(32000).setTransferMode(android.media.AudioTrack.MODE_STATIC).build()
+        voice.write(ShortArray(16000), 0, 16000); voice.setLoopPoints(0, 16000, -1); voice.play(); am.mode = AudioManager.MODE_IN_COMMUNICATION
+        assertTrue("notice", until(75, "quiet") { ClassAlarm.hit != null }); Thread.sleep(1500); shot("8-other-class"); say("mode ${am.mode}"); say("in a call: sound=${sounding()} quiet=${ClassAlarm.hit?.quiet}")
+        assertTrue(ClassAlarm.hit!!.quiet); assertFalse("no sound in a call", sounding()); am.mode = AudioManager.MODE_NORMAL; voice.release(); ClassAlarm.finish()
 
     }
 

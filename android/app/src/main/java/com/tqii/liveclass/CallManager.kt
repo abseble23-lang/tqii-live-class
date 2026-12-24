@@ -59,6 +59,8 @@ class PeerState(val uid: String, name: String, role: String) {
     val mic = mutableStateOf(true)
     val cam = mutableStateOf(true)
     val sharing = mutableStateOf(false)
+    /** the book open on their side, while they show it */
+    val book = mutableStateOf<BookAt?>(null)
     val connected = mutableStateOf(false)
     /** "connecting" | "connected" | "failed" */
     val conn = mutableStateOf("connecting")
@@ -97,6 +99,11 @@ class CallManager(
     val micOn = mutableStateOf(true)
     val camOn = mutableStateOf(withCamera)
     val sharing = mutableStateOf(false)
+    /** the book I am showing */
+    val book = mutableStateOf<BookBoard?>(null)
+    val bookBusy = mutableStateOf<Pair<String, Int>?>(null)
+    val bookFailed = mutableStateOf(false)
+    val bookPlace: String get() = studentId.ifBlank { teacherId.ifBlank { "call" } }
     val frontCamera = mutableStateOf(true)
     val connected = mutableStateOf(false)
     val ended = mutableStateOf(false)
@@ -138,6 +145,7 @@ class CallManager(
     @Volatile internal var heardAt = 0L
     private var micWatch: Job? = null
     private val away = HashMap<String, Job>()
+    private val early = HashMap<String, JSONObject>()              // what someone said before their name was in the list
     private val byes = HashSet<String>()                           // said goodbye, but may stay in the list a moment longer
     private val sid = java.util.UUID.randomUUID().toString().take(8)
     private var netWatch: ConnectivityManager.NetworkCallback? = null
@@ -322,6 +330,7 @@ class CallManager(
     }
 
     fun startShare(projectionData: Intent) {
+        if (book.value != null) stopShare()
         if (sharing.value) return
         CallService.instance?.promoteForProjection()
         val metrics = ctx.resources.displayMetrics
@@ -344,6 +353,40 @@ class CallManager(
         val track = factory.createVideoTrack("screen0", source)
         screenCapturer = capturer; screenHelper = helper; screenSource = source
         showScreen(track)
+    }
+
+    /** Opens a book of the book store for everyone in the call. Returns whether it is open. */
+    suspend fun openBook(b: Book, page: Int): Boolean {
+        if (bookBusy.value != null) return false
+        bookBusy.value = b.key to 0; bookFailed.value = false
+        var helper: SurfaceTextureHelper? = null
+        try {
+            val file = Books.file(ctx, b, callId) { p -> scope.launch { if (bookBusy.value?.first == b.key) bookBusy.value = b.key to p } }
+            if (current !== this || ended.value) return false
+            val h = SurfaceTextureHelper.create("book", egl.eglBaseContext).also { helper = it }
+            val board = BookBoard.open(b, file, page, h)
+            if (current !== this || ended.value) { board.close(); h.dispose(); return false }
+            if (sharing.value) stopShare()
+            val source = factory.createVideoSource(true)
+            source.capturerObserver.onCapturerStarted(true)
+            h.startListening { frame -> source.capturerObserver.onFrameCaptured(frame) }
+            screenHelper = h; screenSource = source
+            book.value = board
+            showScreen(factory.createVideoTrack("book0", source))
+            bookTurned()
+            return true
+        } catch (e: Exception) {
+            if (screenHelper !== helper) helper?.dispose()
+            e.pass(); Log.w("Call", "book", e); Diag.log("book error: ${e.message}"); bookFailed.value = true
+            return false
+        } finally { bookBusy.value = null }
+    }
+
+    /** Another page is open: remember it for the next class and tell the others. */
+    fun bookTurned() {
+        val b = book.value ?: return
+        Books.remember(ctx, bookPlace, BookAt(b.book.key, b.page, b.book.title))
+        sendState()
     }
 
     /** This picture goes out in place of my camera, and my face moves next to it. */
@@ -394,6 +437,9 @@ class CallManager(
         sharing.value = false
         videoSenders.forEach { (uid, s) -> s.setTrack(localVideo.value, false); tune(s, uid) }
         faceSenders.keys.forEach { sendFace(it) }
+        val wasBook = book.value
+        book.value = null; wasBook?.close()
+        if (wasBook != null) screenHelper?.stopListening()
         try { screenCapturer?.stopCapture() } catch (_: Exception) {}
         screenCapturer?.dispose(); screenCapturer = null
         screenTrack?.dispose(); screenTrack = null
@@ -424,7 +470,7 @@ class CallManager(
 
     private fun sendState() {
         channel?.broadcast("state", JSONObject().put("from", myId)
-            .put("mic", micOn.value).put("cam", camOn.value).put("sharing", sharing.value))
+            .put("mic", micOn.value).put("cam", camOn.value).put("sharing", sharing.value).put("book", book.value?.let { BookAt(it.book.key, it.page, it.book.title).json() } ?: JSONObject.NULL))
     }
 
     // ---------------- signaling ----------------
@@ -453,6 +499,7 @@ class CallManager(
                 p.name.value = nm; p.role.value = meta.optString("role")
                 names[uid] = nm
                 retries[uid] = 0
+                early.remove(uid)?.let { onBroadcast("state", it) }
                 if (myId < uid) createPeer(uid, makeOffer = true) else watch(uid)
                 sendState()
             }
@@ -487,10 +534,15 @@ class CallManager(
                 }
             }
             "state" -> {
-                val p = peers[payload.optString("from")] ?: return
+                val from = payload.optString("from")
+                val p = peers[from] ?: run { early[from] = payload; return }
                 p.mic.value = payload.optBoolean("mic", true)
                 p.cam.value = payload.optBoolean("cam", true)
                 p.sharing.value = payload.optBoolean("sharing", false)
+                val theirs = if (p.sharing.value) BookAt.of(payload.optJSONObject("book")) else null
+                // whoever opens a book last shows it: mine closes
+                if (theirs != null && p.book.value == null && book.value != null) stopShare()
+                p.book.value = theirs
             }
             "status" -> payload.optString("status").takeIf { it.isNotBlank() }?.let { onServerStatus(it) }
             "end" -> ended.value = true

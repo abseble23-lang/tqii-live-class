@@ -84,6 +84,10 @@ object Site {
         return j
     }
 
+    /** A short-lived address of a book's file, for someone in this running call. */
+    suspend fun bookUrl(key: String, call: String): String =
+        call("books", JSONObject().put("key", key).put("call", call)).str("url") ?: throw ApiException(404, "book")
+
     /** Sends a form; returns (saved?, the website's own message). */
     suspend fun send(kind: String, body: JSONObject): Pair<Boolean, String> = call(kind, body).let { it.optBoolean("ok") to it.optString("message") }
 

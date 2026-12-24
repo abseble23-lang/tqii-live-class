@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -32,18 +33,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.webrtc.EglBase
 import org.webrtc.RendererCommon
 import org.webrtc.SurfaceViewRenderer
@@ -113,7 +117,7 @@ class CallActivity : ComponentActivity() {
                 if (showUi) CallScreen(
                     m, title,
                     onShare = {
-                        if (m.sharing.value) m.stopShare()
+                        if (m.sharing.value && m.book.value == null) m.stopShare()
                         else {
                             val mpm = getSystemService(MediaProjectionManager::class.java)
                             projectionLauncher.launch(mpm.createScreenCaptureIntent())
@@ -241,10 +245,14 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
     var chatOpen by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
     var confirmEnd by remember { mutableStateOf(false) }
+    var shelf by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
 
     BackHandler {
         when {
             chatOpen -> { chatOpen = false; m.chatOpen = false }
+            shelf -> shelf = false
             moreOpen -> moreOpen = false
             else -> confirmEnd = true
         }
@@ -295,12 +303,42 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
                     )
                 }
             }
-            LangSwitch(dark = true)
+            val open = m.book.value != null
+            Row(
+                Modifier.height(42.dp).clip(CircleShape).background(if (open) SolidColor(Color(0x29FFFFFF)) else ToneBlue).clickable { if (open) m.stopShare() else { m.bookFailed.value = false; shelf = true } }.padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(if (open) Icons.Rounded.Close else Icons.AutoMirrored.Rounded.MenuBook, null, tint = Color.White, modifier = Modifier.size(19.dp))
+                Spacer(Modifier.width(7.dp))
+                Text(if (open) tr("বই বন্ধ", "Close book") else tr("বই", "Book"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
         }
 
         // stage
         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp)) {
+            val mine = m.book.value
             when {
+                mine != null -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LaunchedEffect(mine, mine.page) { m.bookTurned() }
+                    Row(Modifier.height(96.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        (remotes + local.copy(sharing = false)).forEach { TileView(it, m, Modifier.weight(1f).fillMaxHeight(), compact = true) }
+                    }
+                    BookStage(mine, Modifier.weight(1f).fillMaxWidth())
+                }
+                sharer != null && m.peers[sharer.key]?.book?.value != null -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.height(96.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val face = m.peers[sharer.key]?.face?.value?.takeIf { sharer.camOn }
+                        (listOf(sharer.copy(key = sharer.key + "-face", track = face, sharing = false)) + remotes.filter { it !== sharer } + local).forEach { TileView(it, m, Modifier.weight(1f).fillMaxHeight(), compact = true) }
+                    }
+                    Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White), contentAlignment = Alignment.Center) {
+                        if (sharer.track != null && sharer.conn == "connected") VideoView(sharer.track, m.egl, mirror = false, fit = true, modifier = Modifier.aspectRatio(0.707f))
+                        else CircularProgressIndicator(color = Blue)
+                        var said by remember(sharer.key) { mutableStateOf(true) }
+                        LaunchedEffect(sharer.key) { delay(5000); said = false }
+                        if (said) Text(tr("${sharer.name} বই দেখাচ্ছেন", "${sharer.name} is showing a book"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.align(Alignment.TopCenter).padding(10.dp).clip(CircleShape).background(BlueDeep).padding(horizontal = 14.dp, vertical = 6.dp))
+                    }
+                }
                 sharer != null -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     TileView(sharer, m, Modifier.weight(1f).fillMaxWidth())
                     Row(Modifier.height(104.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -341,7 +379,7 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
                     }
                 }
             }
-            if (m.sharing.value) {
+            if (m.sharing.value && mine == null) {
                 Row(
                     Modifier.align(Alignment.TopCenter).padding(top = 8.dp).clip(RoundedCornerShape(10.dp))
                         .background(Blue).padding(horizontal = 12.dp, vertical = 6.dp),
@@ -364,6 +402,8 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
                     PillAction(Icons.Rounded.Cameraswitch, L.t("flip")) { m.flipCamera() }
                     PillAction(if (m.speakerOn.value) Icons.Rounded.VolumeUp else Icons.Rounded.Hearing,
                         L.t("speaker"), on = m.speakerOn.value) { m.toggleSpeaker() }
+                    Spacer(Modifier.weight(1f))
+                    LangSwitch(dark = true)
                 }
                 if (m.canClean.value) {
                     Spacer(Modifier.height(10.dp))
@@ -416,8 +456,8 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
         ) {
             CtrlButton(if (m.micOn.value) Icons.Rounded.Mic else Icons.Rounded.MicOff, L.t("mic"), active = m.micOn.value, width = each) { m.toggleMic() }
             CtrlButton(if (m.camOn.value) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff, L.t("camera"), active = m.camOn.value, width = each) { m.toggleCam() }
-            CtrlButton(if (m.sharing.value) Icons.Rounded.StopScreenShare else Icons.Rounded.ScreenShare,
-                if (m.sharing.value) L.t("stopShare") else L.t("share"), active = true, highlight = m.sharing.value, width = each) { onShare() }
+            CtrlButton(if (m.sharing.value && m.book.value == null) Icons.Rounded.StopScreenShare else Icons.Rounded.ScreenShare,
+                if (m.sharing.value && m.book.value == null) L.t("stopShare") else L.t("share"), active = true, highlight = m.sharing.value && m.book.value == null, width = each) { onShare() }
             if (!m.office) CtrlButton(Icons.AutoMirrored.Rounded.Chat, L.t("chat"), active = true, badge = m.unread.value, width = each) {
                 chatOpen = true; m.chatOpen = true; m.unread.value = 0
             }
@@ -431,6 +471,12 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
                 Text(m.endLabel(), color = Color(0xCCFFFFFF), fontSize = 10.sp, maxLines = 1)
             }
         }
+    }
+
+    if (shelf) {
+        val theirs = sharer?.let { m.peers[it.key]?.book?.value }
+        BookShelf(theirs ?: remember { Books.last(ctx, m.bookPlace) }, theirs != null, m.bookBusy.value, m.bookFailed.value,
+            onOpen = { b, p -> scope.launch { if (m.openBook(b, p)) shelf = false } }, onClose = { shelf = false })
     }
 
     // chat overlay

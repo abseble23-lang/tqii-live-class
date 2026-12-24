@@ -32,8 +32,8 @@ class TtsTest {
             @Deprecated("") override fun onError(id: String) { done[id] = "error" }
             override fun onError(id: String, code: Int) { done[id] = "error $code" }
         })
-        for (round in 1..3) {
-            val vs = try { t.voices.filter { it.locale.language.startsWith("bn") || it.locale.isO3Language == "ben" } } catch (e: Exception) { log("voices $e"); emptyList() }
+        for (round in 1..1) {
+            val vs = try { t.voices.filter { it.locale.language.startsWith("bn") || it.locale.isO3Language == "ben" }.filter { "bnf" !in it.name && "bnx" !in it.name && "language" !in it.name } } catch (e: Exception) { log("voices $e"); emptyList() }
             log("round $round: " + vs.joinToString { "${it.name} net=${it.isNetworkConnectionRequired} q=${it.quality} f=${it.features}" })
             for (v in vs) {
                 val id = "$round-${v.name}"
@@ -44,7 +44,7 @@ class TtsTest {
                 while (done[id] == null && System.currentTimeMillis() < end) Thread.sleep(300)
                 log("$id -> ${done[id]} ${File(dir, "$id.wav").length()}")
             }
-            Thread.sleep(25_000)
+            
         }
         t.shutdown()
     }

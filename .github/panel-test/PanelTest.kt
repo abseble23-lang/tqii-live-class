@@ -36,6 +36,18 @@ class PanelTest {
     private fun js(code: String): String { var r: String? = null; ins.runOnMainSync { PanelState.last!!.web!!.evaluateJavascript(code) { r = it } }; until(10, "js") { r != null }; return r ?: "" }
     private fun url(): String { var u = ""; ins.runOnMainSync { u = PanelState.last?.web?.url ?: "" }; return u }
 
+    /** Presses the last button of the "leave?" question. */
+    private fun leave() {
+        ins.uiAutomation.serviceInfo = ins.uiAutomation.serviceInfo
+        val w = ins.uiAutomation.windows.filter { find(it.root) { t -> t == "না" } != null }
+        for (label in listOf("বের হন", "কল শেষ", "মিটিং শেষ")) {
+            var hit: AccessibilityNodeInfo? = null
+            fun go(n: AccessibilityNodeInfo?) { if (n == null) return; if (n.text?.toString() == label) hit = n; for (i in 0 until n.childCount) go(n.getChild(i)) }
+            w.forEach { go(it.root) }
+            hit?.let { val r = Rect(); it.getBoundsInScreen(r); sh("input tap ${r.centerX()} ${r.centerY()}"); Thread.sleep(1200); return }
+        }
+    }
+
     @Test fun panel() {
         ins.uiAutomation.serviceInfo = ins.uiAutomation.serviceInfo.apply { flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
         ctx.getSharedPreferences("session_web", Context.MODE_PRIVATE).edit().putString("at", "x").putString("rt", "y").putLong("exp", System.currentTimeMillis() + 86_400_000).putString("uid", "u1").commit()
@@ -59,7 +71,7 @@ class PanelTest {
             assertTrue("$k opens the app's call screen", until(12, k) { "CallActivity" in top() })
             Thread.sleep(3500); shot("3-$k"); say("$k: call screen up; name shown: ${ins.uiAutomation.windows.any { find(it.root) { t -> name in t } != null }}")
             sh("input keyevent 4"); Thread.sleep(800); shot("4-$k-back")
-            until(12, "$k closes") { "MainActivity" in top() || run { tap("end", 2) { it == "কল শেষ করুন" || it == "শেষ করুন" || it == "বের হন" || it == "হ্যাঁ" || it == "Leave" }; false } }
+            until(12, "$k closes") { "MainActivity" in top() || run { leave(); false } }
             assertTrue("$k page fresh again", until(25, "$k reload") { "MainActivity" in top() && js("typeof window.mark") == "\"undefined\"" && js("document.readyState") == "\"complete\"" })
             assertEquals(before, url()); say("$k: back, page fresh")
         }

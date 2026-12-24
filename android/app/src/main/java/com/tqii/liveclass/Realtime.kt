@@ -21,6 +21,35 @@ import java.util.concurrent.atomic.AtomicInteger
 /** Which database changes a channel listens to. filter like "id=eq.<uuid>" (optional). */
 data class PgListen(val table: String, val event: String = "*", val filter: String? = null)
 
+/** The line to the server that the people of one call share. */
+interface CallLine {
+    fun connect()
+    fun broadcast(event: String, payload: JSONObject)
+    /** The phone moved to another network: build the line again now instead of waiting for it to time out. */
+    fun again() {}
+    fun close()
+}
+
+/**
+ * Who is in the channel. One person can be in it twice for a while (the phone changed network and the server has not
+ * noticed the dead line yet): they are gone only when their last line is gone.
+ */
+class Present {
+    private val lines = linkedMapOf<String, LinkedHashMap<String, JSONObject>>()
+    private fun each(o: JSONObject?, run: (String, String, JSONObject) -> Unit) {
+        o?.keys()?.forEach { k ->
+            val metas = o.optJSONObject(k)?.optJSONArray("metas") ?: return@forEach
+            for (i in 0 until metas.length()) metas.optJSONObject(i)?.let { run(k, it.optString("phx_ref"), it) }
+        }
+    }
+    @Synchronized fun state(o: JSONObject) { lines.clear(); each(o) { k, ref, m -> lines.getOrPut(k) { linkedMapOf() }[ref] = m } }
+    @Synchronized fun diff(o: JSONObject) {
+        each(o.optJSONObject("joins")) { k, ref, m -> lines.getOrPut(k) { linkedMapOf() }[ref] = m }
+        each(o.optJSONObject("leaves")) { k, ref, _ -> lines[k]?.let { it.remove(ref); if (it.isEmpty()) lines.remove(k) } }
+    }
+    @Synchronized fun now(): Map<String, JSONObject> = lines.mapValuesTo(linkedMapOf()) { it.value.values.last() }
+}
+
 /**
  * Minimal Supabase Realtime client (Phoenix protocol) for ONE private channel.
  * Supports broadcast, presence and postgres_changes. Callbacks arrive on the main thread.
@@ -30,7 +59,7 @@ class RtChannel(
     private val presence: JSONObject?,                 // null = don't track presence
     private val listens: List<PgListen>,
     private val listener: Listener
-) {
+) : CallLine {
     interface Listener {
         fun onJoined() {}
         fun onBroadcast(event: String, payload: JSONObject) {}
@@ -46,11 +75,12 @@ class RtChannel(
     private var joinRef = "1"
     @Volatile private var ws: WebSocket? = null
     @Volatile private var closed = false
-    private var joined = false
+    @Volatile private var joined = false
+    private val waiting = ArrayDeque<JSONObject>() // call signals said while the line was down
     private var retry = 0
-    private val online = linkedMapOf<String, JSONObject>()
+    private val online = Present()
 
-    fun connect() {
+    override fun connect() {
         closed = false
         connectSocket()
         startHeartbeat()
@@ -123,7 +153,8 @@ class RtChannel(
             .put("ref", ref.getAndIncrement().toString()).put("join_ref", joinRef).toString())
     }
 
-    fun broadcast(event: String, payload: JSONObject) {
+    override fun broadcast(event: String, payload: JSONObject) {
+        if (!joined && event == "signal") synchronized(waiting) { if (waiting.size < 200) waiting.addLast(payload); return }
         push("broadcast", JSONObject().put("type", "broadcast").put("event", event).put("payload", payload))
     }
 
@@ -137,6 +168,7 @@ class RtChannel(
                     if (payload.optString("status") == "ok") {
                         joined = true
                         presence?.let { push("presence", JSONObject().put("type", "presence").put("event", "track").put("payload", it)) }
+                        synchronized(waiting) { while (waiting.isNotEmpty()) broadcast("signal", waiting.removeFirst()) }
                         main.post { listener.onConnection(true); listener.onJoined() }
                     } else {
                         Log.w("Realtime", "join failed: $text")
@@ -151,20 +183,8 @@ class RtChannel(
                 val p = payload.optJSONObject("payload") ?: JSONObject()
                 main.post { listener.onBroadcast(ev, p) }
             }
-            "presence_state" -> {
-                synchronized(online) {
-                    online.clear()
-                    payload.keys().forEach { k -> metaOf(payload.optJSONObject(k))?.let { online[k] = it } }
-                }
-                emitPresence()
-            }
-            "presence_diff" -> {
-                synchronized(online) {
-                    payload.optJSONObject("leaves")?.let { lv -> lv.keys().forEach { online.remove(it) } }
-                    payload.optJSONObject("joins")?.let { jn -> jn.keys().forEach { k -> metaOf(jn.optJSONObject(k))?.let { online[k] = it } } }
-                }
-                emitPresence()
-            }
+            "presence_state" -> { online.state(payload); emitPresence() }
+            "presence_diff" -> { online.diff(payload); emitPresence() }
             "postgres_changes" -> {
                 val data = payload.optJSONObject("data") ?: return
                 val rec = data.optJSONObject("record") ?: return
@@ -174,17 +194,14 @@ class RtChannel(
         }
     }
 
-    private fun metaOf(o: JSONObject?): JSONObject? {
-        val metas = o?.optJSONArray("metas") ?: return null
-        return if (metas.length() > 0) metas.getJSONObject(metas.length() - 1) else null
-    }
-
     private fun emitPresence() {
-        val snap = synchronized(online) { LinkedHashMap(online) }
+        val snap = online.now()
         main.post { listener.onPresence(snap) }
     }
 
-    fun close() {
+    override fun again() { ws?.let { it.cancel(); retry = 0; onDrop(it) } }
+
+    override fun close() {
         closed = true
         try {
             if (presence != null) push("presence", JSONObject().put("type", "presence").put("event", "untrack"))

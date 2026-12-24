@@ -43,6 +43,8 @@ object Ringer {
     private var timeout: Runnable? = null
 
     fun start(ctx: Context, id: String) {
+        // a call goes before the class alarm
+        if (ClassAlarm.hit != null) AlarmSound.stop(ctx)
         val app = ctx.applicationContext
         callId = id
         worker.post {

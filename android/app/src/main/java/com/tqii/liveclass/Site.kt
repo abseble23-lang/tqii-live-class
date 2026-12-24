@@ -155,6 +155,19 @@ object Site {
     suspend fun members(id: String): Set<String> =
         JSONArray(Api.rest("GET", "broadcast_group_members?select=profile_id&group_id=eq.$id")).rows().map { it.getString("profile_id") }.toSet()
 
+    /** The call behind a panel page's "?k=class|office|meet&c=<id>"; null when it is over or not for this person. */
+    suspend fun room(kind: String, id: String): JSONObject? {
+        if (!Regex("[0-9a-fA-F-]{36}").matches(id)) return null
+        val open = "status=in.(ringing,active)"
+        val path = when (kind) {
+            "class" -> "live_calls?select=teacher_id,student_id,caller_id,status&id=eq.$id&$open"
+            "office" -> "office_calls?select=peer_profile,caller_id,status&kind=eq.direct&id=eq.$id&$open"
+            "meet" -> "meet_sessions?select=guest_name&call_id=eq.$id&expires_at=gt.${Api.isoNow()}"
+            else -> return null
+        }
+        return JSONArray(Api.rest("GET", path)).rows().firstOrNull()
+    }
+
     // ---------- supervision ----------
     suspend fun alerts(): List<JSONObject> = JSONArray(Api.rpc("class_alerts", args("p_limit" to 60))).rows()
     /** Teacher and student behind an alert, to open their chat. */

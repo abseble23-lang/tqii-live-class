@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.22)
+project(voicecleaner C)
+file(GLOB RNNOISE rnnoise/*.c)
+add_library(voicecleaner SHARED voice_cleaner.c ${RNNOISE})
+target_include_directories(voicecleaner PRIVATE rnnoise)
+target_compile_options(voicecleaner PRIVATE -O3 -fvisibility=hidden -w)
+target_link_libraries(voicecleaner m)
+target_link_options(voicecleaner PRIVATE -Wl,-z,max-page-size=16384)

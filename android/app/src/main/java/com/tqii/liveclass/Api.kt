@@ -100,6 +100,7 @@ object Api {
     }
 
     fun clearSession() {
+        ClassAlarm.clear()
         Site.clear()
         accessToken = null; refreshToken = null; userId = null; me = null; expiresAt = 0
         prefs.edit().clear().apply()

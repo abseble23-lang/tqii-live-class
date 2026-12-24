@@ -117,6 +117,27 @@ fun AdminRoot(onLogout: () -> Unit) {
         say = { toast = it }, reload = { scope.launch { d.load(); d.loadTalk() } },
         logout = { scope.launch { Api.logout(); Panel.clearSession(); web.web?.destroy(); web.web = null; onLogout() } }
     )
+    // a call started or joined on the panel's pages opens in the app's own call screen
+    web.onRoom = { u ->
+        val id = u.getQueryParameter("c") ?: ""
+        scope.launch {
+            try {
+                val c = Site.room(u.getQueryParameter("k") ?: "", id)
+                val mine = c?.optString("caller_id") == Api.userId && c?.optString("status") == "ringing"
+                when {
+                    c == null -> { toast = tr("কলটি আর চালু নেই।", "This call is no longer on."); web.stale = false; web.reload() }
+                    c.has("guest_name") -> act.openOffice(id, c.optString("guest_name"), camera = true, outgoing = false, meet = true)
+                    c.has("teacher_id") -> {
+                        val t = c.optString("teacher_id"); val s = c.optString("student_id")
+                        val p = d.contacts.firstOrNull { it.teacherId == t && it.studentId == s }
+                        act.openCall(id, t, s, p?.let { "${it.teacherName}, ${it.studentName}" } ?: L.t("liveClasses"), outgoing = mine)
+                    }
+                    else -> act.openOffice(id, d.talk.people.firstOrNull { it.optString("id") == c.optString("peer_profile") }?.optString("name") ?: "",
+                        camera = u.getQueryParameter("v") == "1", outgoing = mine)
+                }
+            } catch (e: Exception) { e.pass(); toast = errText(e); web.stale = false; web.reload() }
+        }
+    }
     val items = listOf(
         NavItem("live", L.t("liveClasses"), Icons.Rounded.Sensors, d.live.size),
         if (sup) NavItem("talk", tr("মেসেজ", "Messages"), Icons.AutoMirrored.Rounded.Chat, d.talk.unread) else NavItem("logins", L.t("studentLogins"), Icons.Rounded.Groups),

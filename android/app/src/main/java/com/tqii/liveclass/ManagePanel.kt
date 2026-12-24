@@ -1,10 +1,12 @@
 package com.tqii.liveclass
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
@@ -16,6 +18,7 @@ import android.print.PrintManager
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -43,6 +46,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.delay
 
 /**
@@ -56,6 +61,9 @@ object Panel {
     const val URL = "https://$HOST/admin"
 
     fun isOurs(uri: Uri): Boolean = uri.scheme == "https" && uri.host == HOST
+
+    /** The website's call page (a class, an office call or an interview). The app opens its own call screen instead. */
+    fun isRoom(uri: Uri): Boolean = isOurs(uri) && uri.path?.trimEnd('/') == "/admin/live-room"
 
     /** Sign the website out on this phone too (called on app logout). */
     fun clearSession() {
@@ -79,6 +87,11 @@ class PanelState {
     var pendingFiles: ValueCallback<Array<Uri>>? = null
 
     var start = Panel.URL
+
+    /** Opens a call of the panel in the app's own call screen. */
+    var onRoom: ((Uri) -> Unit)? = null
+    /** A call was opened from the page: load the page again when the person comes back to it. */
+    var stale = false
 
     /** Opens one page of the panel ("" = its first page). */
     fun go(path: String) { offline = false; fails = 0; start = Panel.URL + path; web?.loadUrl(start) }
@@ -128,6 +141,8 @@ private fun buildPanelWebView(ctx: Context, st: PanelState): WebView {
     wv.webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val uri = request.url
+            val room = st.onRoom
+            if (room != null && request.isForMainFrame && Panel.isRoom(uri)) { st.stale = true; room(uri); return true }
             if (Panel.isOurs(uri)) return false
             openExternal(ctx, uri)
             return true
@@ -162,6 +177,25 @@ private fun buildPanelWebView(ctx: Context, st: PanelState): WebView {
 
     wv.webChromeClient = object : WebChromeClient() {
         override fun onProgressChanged(view: WebView, newProgress: Int) { st.progress = newProgress }
+
+        // microphone and camera for the panel's own pages, after Android's permission
+        override fun onPermissionRequest(request: PermissionRequest) {
+            val need = request.resources.mapNotNull {
+                when (it) {
+                    PermissionRequest.RESOURCE_AUDIO_CAPTURE -> Manifest.permission.RECORD_AUDIO
+                    PermissionRequest.RESOURCE_VIDEO_CAPTURE -> Manifest.permission.CAMERA
+                    else -> null
+                }
+            }
+            if (!Panel.isOurs(request.origin) || need.size != request.resources.size) { request.deny(); return }
+            val has = { need.all { ContextCompat.checkSelfPermission(ctx, it) == PackageManager.PERMISSION_GRANTED } }
+            val ask = panelPermissions
+            when {
+                has() -> request.grant(request.resources)
+                ask != null -> ask(need) { if (has()) request.grant(request.resources) else request.deny() }
+                else -> request.deny()
+            }
+        }
 
         override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
             st.pendingFiles?.onReceiveValue(null)
@@ -218,6 +252,8 @@ class PrintBridge(private val ctx: Context, private val st: PanelState, private 
 
 /** Set while the panel tab is on screen; the WebView's file chooser uses it. */
 private var panelFileLauncher: ((Intent) -> Unit)? = null
+/** Asks for Android permissions while the panel tab is on screen, then runs the second part. */
+private var panelPermissions: ((List<String>, () -> Unit) -> Unit)? = null
 
 @Composable
 fun AdminPanelWeb(st: PanelState) {
@@ -225,9 +261,17 @@ fun AdminPanelWeb(st: PanelState) {
         st.pendingFiles?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res.resultCode, res.data))
         st.pendingFiles = null
     }
+    var afterAsk by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val asker = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { afterAsk?.invoke(); afterAsk = null }
     DisposableEffect(Unit) {
         panelFileLauncher = { picker.launch(it) }
-        onDispose { panelFileLauncher = null }
+        panelPermissions = { list, then -> afterAsk = then; asker.launch(list.toTypedArray()) }
+        onDispose { panelFileLauncher = null; panelPermissions = null }
+    }
+    // back from a call that was opened from the page: show the page fresh
+    LifecycleResumeEffect(Unit) {
+        if (st.stale) { st.stale = false; st.reload() }
+        onPauseOrDispose { }
     }
 
     // A weak or just-changed connection: try again by itself a few times.

@@ -81,6 +81,7 @@ fun TeacherHome(d: LiveData, nav: Nav, busy: String?) {
         )
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             FullScreenBanner()
+            AlarmBanner(nav)
             if (d.error.isNotEmpty()) Note(d.error, Tone.BAD)
             else if (d.panelError) Note(tr("কিছু তথ্য এখন আনা যাচ্ছে না। আগেরবারের তথ্য দেখানো হচ্ছে।", "Some information can't be loaded now. Showing what was saved last time."), Tone.WAIT)
             if (holiday != null) Note(tr("আজ ছুটি: ", "Holiday today: ") + holiday, Tone.WAIT)
@@ -289,6 +290,9 @@ fun PickDialog(title: String, options: List<Pair<String, String>>, onClose: () -
 // ---------------- Pages above the tabs ----------------
 @Composable
 fun TeacherPage(kind: String, d: LiveData, nav: Nav) {
+    // kept on the phone, so these open without internet too
+    if (kind == "alarms") { AlarmsPage(nav); return }
+    if (kind == "alarmset") { AlarmSettingsPage(nav); return }
     val p = d.panel
     if (p == null) { Page(tr("শিক্ষক ড্যাশবোর্ড", "Teacher dashboard"), d.me?.name, onBack = nav.back) { item { PanelMissing(d) } }; return }
     when (kind) {
@@ -376,6 +380,8 @@ private fun HadiyaPage(p: JSONObject, nav: Nav) {
                         if (n("leaveHalf") > 0) Pill(tr("নোটিশ-ছুটি ", "Notice leave ") + num(n("leaveHalf")) + " (½)", Tone.WAIT)
                         if (n("teacherMissed") > 0) Pill(tr("আপনার কারণে ", "You ") + num(n("teacherMissed")) + if (n("restored") > 0) tr(", মেকআপে ফেরত ", ", made up ") + num(n("restored")) else "", Tone.BAD)
                         if (n("unreported") > 0) Pill(tr("রিপোর্ট নেই ", "No report ") + num(n("unreported")), Tone.BAD)
+                        if (n("waived") > 0) Pill(tr("প্রধান অ্যাডমিন দিয়েছেন ", "Given by main admin ") + num(n("waived")), Tone.OK)
+                        if (n("cut") > 0) Pill(tr("প্রধান অ্যাডমিন কেটেছেন ", "Cut by main admin ") + num(n("cut")), Tone.BAD)
                         if (n("upcoming") > 0) Pill(tr("বাকি ", "To come ") + num(n("upcoming")), Tone.INFO)
                     }
                 }
@@ -414,6 +420,7 @@ private fun HadiyaPage(p: JSONObject, nav: Nav) {
                 tr("ক্লাস হলে বা শিক্ষার্থীর কারণে না হলে পূর্ণ মূল্য। নোটিশসহ ছুটিতে অর্ধেক।", "Full value if held or missed by the student. Half for leave with notice."),
                 tr("আপনার কারণে বা টেকনিক্যাল সমস্যায় ক্লাস না হলে মূল্য নেই, তবে ওই মাসে মেকআপ ক্লাস নিলে প্রতিটি মেকআপে একটি ফেরত।", "Nothing if missed by you or a technical problem, but each makeup class that month gives one back."),
                 tr("রিপোর্ট না দেওয়া ক্লাসের হাদিয়া রিপোর্ট দেওয়ার পর যোগ হয়।", "Classes without a report are added after you report them."),
+                tr("ক্লাস না হলে হাদিয়া পাবেন কি না, মাস শেষে প্রধান অ্যাডমিন বিবেচনা করে বদলাতে পারেন।", "At month end the main admin can decide to give or cut the hadiya of a class that was not held."),
                 tr("মাস শেষে অফিস হিসাব চূড়ান্ত করে, তারপর পরিশোধ করে। চূড়ান্ত হিসাবই চূড়ান্ত পরিমাণ।", "At month end the office makes the sheet final, then pays. The final sheet is the final amount.")))
         }
     }

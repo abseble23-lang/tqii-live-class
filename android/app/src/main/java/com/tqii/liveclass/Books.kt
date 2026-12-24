@@ -104,7 +104,7 @@ object Books {
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("books", Context.MODE_PRIVATE)
     /** Where this student's last class stopped. */
-    fun last(ctx: Context, who: String): BookAt? = try { BookAt.of(JSONObject(prefs(ctx).getString(who, null) ?: return null)) } catch (_: Exception) { null }
+    fun last(ctx: Context, who: String): BookAt? = try { prefs(ctx).getString(who, null)?.let { BookAt.of(JSONObject(it)) } } catch (_: Exception) { null }
     fun remember(ctx: Context, who: String, at: BookAt) = prefs(ctx).edit().putString(who, at.json().toString()).apply()
 }
 

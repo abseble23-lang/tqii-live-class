@@ -7,3 +7,4 @@ adb logcat -d -s BookTest Book Call AndroidRuntime:E DEBUG:F | cut -c1-400 | tai
 rm -rf shots; adb pull /data/data/$P/files/shots shots >/dev/null
 for f in shots/*.jpg; do echo "FILE-BEGIN $(basename $f)"; base64 -w 3000 $f | sed 's/^/V:/'; echo FILE-END; done
 kill $S; exit $R
+

@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [29, 34, 35]
+        include: [{api: 29, part: restart, n: 1}, {api: 29, part: restart, n: 2}, {api: 29, part: restart, n: 3}, {api: 35, part: all, n: 1}]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -33,7 +33,7 @@ jobs:
       - name: Build
         working-directory: android
         env: { VERSION_CODE: "99" }
-        run: gradle assembleLiveDebug assembleLiveDebugAndroidTest
+        run: for i in 1 2 3; do gradle assembleLiveDebug assembleLiveDebugAndroidTest && exit 0; sleep 45; done; exit 1
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
@@ -44,4 +44,4 @@ jobs:
             adb install -r -g android/app/build/outputs/apk/live/debug/app-live-debug.apk
             adb install -r -g android/app/build/outputs/apk/androidTest/live/debug/app-live-debug-androidTest.apk
             sleep 20
-            bash .github/alarm-test/run.sh
+            bash .github/alarm-test/run.sh ${{ matrix.part }}

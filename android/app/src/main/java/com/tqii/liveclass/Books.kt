@@ -356,11 +356,13 @@ fun BookStage(b: BookBoard, modifier: Modifier, back: Int = 0) {
     Column(modifier.clip(RoundedCornerShape(16.dp)).background(Color.White)) {
         BookPage(b, Modifier.weight(1f).fillMaxWidth().pointerInput(b) { pageTouch(b, { first, x, y -> b.place(x, y).let { b.touch(first, it.first, it.second) } }) })
         Row(Modifier.fillMaxWidth().background(Navy).padding(start = 6.dp, end = 6.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f).padding(end = 6.dp)) {
-                if (back > 1 && b.page == back) Row(Modifier.clip(CircleShape).background(Navy3).padding(start = 12.dp, end = 4.dp, top = 3.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("গত ক্লাসের পৃষ্ঠা", "Last class"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)); Spacer(Modifier.width(7.dp))
+            BoxWithConstraints(Modifier.weight(1f).padding(end = 6.dp)) {
+                val wide = maxWidth
+                if (back > 1 && b.page == back) Row(Modifier.clip(CircleShape).background(Navy3).padding(start = if (wide > 165.dp) 12.dp else 4.dp, end = 4.dp, top = 3.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+// on a narrow phone the words get shorter, never cut off
+                    if (wide > 165.dp) { Text(if (wide > 225.dp) tr("গত ক্লাসের পৃষ্ঠা", "Last class") else tr("গত ক্লাস", "Last class"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false); Spacer(Modifier.width(7.dp)) }
                     Text(tr("প্রথম পৃষ্ঠা", "First page"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.clip(CircleShape).background(Blue).clickable { go(1) }.padding(horizontal = 11.dp, vertical = 8.dp))
-                } else if (b.view.k > 1f) Text(tr("দুই আঙুলে টেনে সরান", "Move with two fingers"), color = Color(0xFFCFDCFB), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp))
+                } else if (b.view.k > 1f) Text(tr("দুই আঙুলে টেনে সরান", "Move with two fingers"), color = Color(0xFFCFDCFB), fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, modifier = Modifier.padding(start = 6.dp))
             }
             ZoomButtons(b)
         }

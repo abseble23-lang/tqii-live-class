@@ -244,7 +244,7 @@ class ClassTest {
         ActivityScenario.launch(ComponentActivity::class.java).use { a ->
             a.onActivity { it.setContent { AppTheme { key(who) { CallScreen(who, if (who === t) "আব্দুল্লাহ (নমুনা)" else "উস্তাদ (নমুনা)", {}, {}) } } } }
             say("met in ${until("meet", 40000) { seeP.n > 5 }} ms"); tap("বই"); until("shelf", 15000) { find("খুলুন") != null }; Thread.sleep(1500); shot("51-shelf"); assertTrue(saw("পৃষ্ঠা ৭")); tap("খুলুন")
-            until("page 7", 25000) { t.book.value?.page == 7 }; Thread.sleep(4000); shot("52-book"); assertTrue(saw("গত ক্লাসের পৃষ্ঠা"))
+            until("page 7", 25000) { t.book.value?.page == 7 }; Thread.sleep(4000); shot("52-book"); assertTrue(saw("প্রথম পৃষ্ঠা"))
             until("student has it", 10000) { s.peers["a"]?.book?.value?.page == 7 }; Thread.sleep(2500); save(seeP.take(), "53-student-page", 480); say("page ${seeP.w}x${seeP.h}, small face ${seeF.w}x${seeF.h} seen ${seeF.n}, bright ${if (seeF.n > 0) lum(seeF.take()).toInt() else -1}, camera ${lum(tc.pic).toInt()}")
             pinch(.5f); say("k ${t.book.value!!.view}"); assertTrue(t.book.value!!.view.k > 1.5f); Thread.sleep(1500); shot("54-larger")
             touch((0..12).map { listOf((.35f + .02f * it) to (.45f + .012f * it)) }); Thread.sleep(2500); save(seeP.take(), "55-student-larger", 480); shot("56-pointed"); tap("পরের পৃষ্ঠা".let { if (find(it) != null) it else "পরের" }); until("8", 6000) { t.book.value?.page == 8 }

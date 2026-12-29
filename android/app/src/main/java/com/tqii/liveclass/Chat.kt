@@ -230,7 +230,7 @@ fun GroupChat(id: String, name: String, members: Int, onBack: () -> Unit) {
     val key = "group:$id"
     DisposableEffect(key) { Live.openChat = key; Push.clearNote(ctx, key); onDispose { if (Live.openChat == key) Live.openChat = null } }
     TalkScreen(
-        title = name, subtitle = num(members) + tr(" জন", " people"), onBack = onBack, signal = Live.group, load = { Site.posts(id) },
+        title = name, subtitle = if (sup) num(members) + tr(" জন", " people") else tr("TQII অফিস", "TQII office"), onBack = onBack, signal = Live.group, load = { Site.posts(id) },
         names = mapOf("peer" to tr("প্রধান অ্যাডমিন", "Main admin")),
         sendText = if (!sup) null else ({ Site.post(id, it, notice); notice = false }), sendFile = if (!sup) null else ({ Site.post(id, null, false, it) }),
         lead = { Box(Modifier.size(40.dp).gloss(ToneBlue, 12.dp, 4.dp), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Campaign, null, tint = Color.White, modifier = Modifier.size(22.dp)) } },

@@ -331,16 +331,8 @@ object Api {
         }
     }
 
-    suspend fun accessList(): Set<String> {
-        val arr = JSONArray(rest("GET", "live_access?select=profile_id"))
-        return (0 until arr.length()).map { arr.getJSONObject(it).getString("profile_id") }.toSet()
-    }
-
     suspend fun studentLogin(studentId: String, phone: String, password: String) =
         fn("live-admin", JSONObject().put("action", "student_login").put("student_id", studentId).put("phone", phone).put("password", password))
-
-    suspend fun setAccess(profileId: String, allow: Boolean) =
-        fn("live-admin", JSONObject().put("action", "set_access").put("profile_id", profileId).put("allow", allow))
 
     suspend fun changeMyPassword(pw: String) {
         token()

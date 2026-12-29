@@ -357,7 +357,7 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
             when {
                 mine != null -> {
                     LaunchedEffect(mine, mine.page) { m.bookTurned() }
-                    BookRoom(remotes + local.copy(sharing = false), m) { BookStage(mine, it) }
+                    BookRoom(remotes + local.copy(sharing = false), m) { BookStage(mine, it, m.bookFrom.intValue) }
                 }
                 sharer != null && m.peers[sharer.key]?.book?.value != null -> {
                     val face = m.peers[sharer.key]?.face?.value?.takeIf { sharer.camOn }
@@ -512,7 +512,7 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
 
     if (shelf) {
         val theirs = sharer?.let { m.peers[it.key]?.book?.value }
-        BookShelf(theirs ?: remember { Books.last(ctx, m.bookPlace) }, theirs != null, m.bookBusy.value, m.bookFailed.value,
+        BookShelf(if (m.meet || m.office) "" else m.callId, theirs ?: remember { Books.last(ctx, m.bookPlace) }, theirs != null, m.bookBusy.value, m.bookFailed.value,
             onOpen = { b, p -> scope.launch { if (m.openBook(b, p)) shelf = false } }, onClose = { shelf = false })
     }
 

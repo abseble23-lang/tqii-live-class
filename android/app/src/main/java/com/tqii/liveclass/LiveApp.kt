@@ -180,6 +180,7 @@ fun LiveRoot(onLogout: () -> Unit) {
                 "office" -> OfficeChat(Api.userId ?: "", "", d.kind, back) { office(it) }
                 "group" -> d.talk.groups.firstOrNull { it.optString("id") == p.id }.let { g -> GroupChat(p.id, g?.optString("name") ?: "", g?.optInt("members") ?: 0, back) }
                 "feedback" -> FeedbackPage(d, nav)
+                "mybook" -> BookReader(d.contacts.firstOrNull { it.studentId == d.me?.studentId }, back)
                 else -> TeacherPage(p.kind, d, nav)
             }
         }) { t ->

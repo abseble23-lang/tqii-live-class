@@ -43,7 +43,7 @@ go()</script></body></html>"""
     @Test fun files() {
         web(); val st = PanelState()
         ActivityScenario.launch(ComponentActivity::class.java).use { a ->
-            a.onActivity { act -> androidx.core.view.WindowCompat.setDecorFitsSystemWindows(act.window, false); act.setContent { AppTheme {
+            a.onActivity { act -> androidx.core.view.WindowCompat.setDecorFitsSystemWindows(act.window, false); act.window.statusBarColor = 0; act.window.navigationBarColor = 0; act.setContent { AppTheme {
                 val items = listOf("live" to Icons.Rounded.Sensors, "talk" to Icons.Rounded.Groups, "manage" to Icons.Rounded.Dashboard, "calls" to Icons.Rounded.History, "more" to Icons.Rounded.Settings).map { (k, i) -> NavItem(k, if (k == "manage") L.t("manage") else k, i) }
                 Shell(null, "manage", items, 2, {}, {}, "live", bar = !st.full, pageContent = {}) { AdminPanelTab(st, "প্রধান অ্যাডমিন") {} }
             } } }

@@ -279,7 +279,7 @@ fun AdminPanelTab(st: PanelState, role: String, outside: () -> Unit) {
     Column(Modifier.fillMaxSize().background(if (full) RoomBlue else Mist).then(if (full) Modifier.statusBarsPadding().navigationBarsPadding().imePadding() else Modifier)) {
         // drawn after the web page, so the page can never cover it
         if (!full) Box(Modifier.zIndex(1f)) {
-            BrandHeader(L.t("adminTagline"), role, corner = 0.dp, actions = {
+            BrandHeader(L.t("adminTagline"), role, corner = 0.dp, lines = 2, actions = {
                 HeadButton(Icons.Rounded.OpenInBrowser, L.t("openInBrowser"), outside)
                 HeadButton(Icons.Rounded.Refresh, L.t("refresh")) { st.reload() }
             })

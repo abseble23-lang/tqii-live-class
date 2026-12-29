@@ -22,6 +22,9 @@ class VoiceCleaner private constructor(private val onUnable: () -> Unit) : Exter
     @Volatile var on = true
     /** pieces of sound cleaned so far (for the log and the test) */
     @Volatile var cleaned = 0L; private set
+    /** hears my finished voice (the recorder), 10 ms at 48 kHz */
+    @Volatile var tap: ((ShortArray, Int) -> Unit)? = null
+    private val heard = ShortArray(FRAME)
     private var told = false
     private var handle = open()
 
@@ -30,10 +33,13 @@ class VoiceCleaner private constructor(private val onUnable: () -> Unit) : Exter
 
     @Synchronized
     override fun process(numBands: Int, numFrames: Int, buffer: ByteBuffer) {
-        if (!on || handle == 0L) return
-        if (numFrames != FRAME) { if (!told) { told = true; on = false; onUnable() }; return }
-        run(handle, buffer)
-        cleaned++
+        if (numFrames != FRAME) { if (on && !told) { told = true; on = false; onUnable() }; return }
+        if (on && handle != 0L) { run(handle, buffer); cleaned++ }
+        tap?.let { t ->
+            val x = buffer.duplicate().order(java.nio.ByteOrder.nativeOrder()); x.rewind(); val f = x.asFloatBuffer()
+            for (i in 0 until FRAME) heard[i] = f.get(i).coerceIn(-32768f, 32767f).toInt().toShort()
+            t(heard, FRAME)
+        }
     }
 
     @Synchronized

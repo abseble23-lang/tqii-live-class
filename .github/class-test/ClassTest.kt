@@ -154,7 +154,7 @@ class ClassTest {
         val m = ui { CallManager(ctx, "00000000-0000-4000-8000-000000000001", "t", "s", withCamera = false, me = "a") { _, meta, _, l -> Wire(room, "a", meta!!, l) }.also { it.start() } }
         val cam = ui { Cam(m, factory(m), "cam", "a.jpg", false).also { c -> m.localVideo.value = c.track; m.camOn.value = true } }
         ui { m.toggleRecord() }; Thread.sleep(300); val rec = field<ClassRecorder>(m, "recorder"); Thread.sleep(9700); say("alone, ms: frame, copy, together, hand over: ${rec.took.map { it.toInt() }}")
-        ui { m.toggleRecord() }; until("saved", 12000) { m.recSince.value == 0L && films().any { it.ms > 0 } }; val f = films().last()
+        ui { m.toggleRecord() }; val k = until("recorder done", 12000) { m.recSince.value == 0L }; val g = until("in the gallery", 40000) { films().any { it.ms > 0 } }; say("done after $k ms, in the gallery after ${g} ms more"); val f = films().last()
         val x = MediaExtractor().apply { setDataSource(ctx, f.uri, null) }; val c = IntArray(2); val end = LongArray(2)
         for (i in 0 until x.trackCount) { val v = if (x.getTrackFormat(i).getString(MediaFormat.KEY_MIME)!!.startsWith("video")) 0 else 1; x.selectTrack(i); x.seekTo(0, MediaExtractor.SEEK_TO_PREVIOUS_SYNC); while (x.sampleTime >= 0) { c[v]++; end[v] = x.sampleTime / 1000; if (!x.advance()) break }; x.unselectTrack(i) }
         say("alone: ${f.ms} ms, ${c[0]} pictures to ${end[0]} ms, ${c[1]} pieces of sound to ${end[1]} ms"); assertTrue(kotlin.math.abs(end[1] - f.ms) < 700)

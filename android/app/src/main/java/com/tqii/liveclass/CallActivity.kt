@@ -21,6 +21,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -423,60 +424,62 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
                     Text(L.t("sharingScreen"), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
-        }
-
-        // "more" panel: flip, speaker, backgrounds
-        if (moreOpen) {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).clip(RoundedCornerShape(16.dp))
-                    .background(Navy2).padding(12.dp)
-            ) {
-                if (!m.office) {
-                    MenuRow(Icons.AutoMirrored.Rounded.Chat, L.t("chat"), "", { moreOpen = false; chatOpen = true; m.chatOpen = true; m.unread.value = 0 }) {
-                        if (m.unread.value > 0) Box(Modifier.defaultMinSize(minWidth = 24.dp).height(24.dp).clip(CircleShape).background(Color(0xFFFFB020)), contentAlignment = Alignment.Center) {
-                            Text(if (m.unread.value > 9) "9+" else "${m.unread.value}", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            if (moreOpen) Box(Modifier.fillMaxSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { moreOpen = false })
+            // "more": it lies over the pictures, they stay as they are
+            if (moreOpen) {
+                Column(
+                    Modifier.align(Alignment.BottomCenter).widthIn(max = 460.dp).fillMaxWidth().padding(6.dp).clip(RoundedCornerShape(20.dp))
+                        .background(Navy2).border(1.dp, Color(0x33A0BEFF), RoundedCornerShape(20.dp)).clickable(enabled = false) {}.verticalScroll(rememberScrollState()).padding(12.dp)
+                ) {
+                    if (!m.office) {
+                        MenuRow(Icons.AutoMirrored.Rounded.Chat, L.t("chat"), "", { moreOpen = false; chatOpen = true; m.chatOpen = true; m.unread.value = 0 }) {
+                            if (m.unread.value > 0) Box(Modifier.defaultMinSize(minWidth = 24.dp).height(24.dp).clip(CircleShape).background(Color(0xFFFFB020)), contentAlignment = Alignment.Center) {
+                                Text(if (m.unread.value > 9) "9+" else "${m.unread.value}", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    MenuRow(Icons.Rounded.WbSunny, tr("ছবির আলো", "Soft light"), tr("কম আলোতেও চেহারা সুন্দর দেখাবে", "Your face looks good even in low light"), { m.toggleLight() }) {
+                        Switch(m.light.value, { m.toggleLight() }, colors = SwitchDefaults.colors(checkedTrackColor = Blue, checkedThumbColor = Color.White, uncheckedTrackColor = Navy2))
                     }
                     Spacer(Modifier.height(8.dp))
-                }
-                MenuRow(Icons.Rounded.WbSunny, tr("ছবির আলো", "Soft light"), tr("কম আলোতেও চেহারা সুন্দর দেখাবে", "Your face looks good even in low light"), { m.toggleLight() }) {
-                    Switch(m.light.value, { m.toggleLight() }, colors = SwitchDefaults.colors(checkedTrackColor = Blue, checkedThumbColor = Color.White, uncheckedTrackColor = Navy2))
-                }
-                Spacer(Modifier.height(8.dp))
-                if (m.canClean.value) {
-                    MenuRow(Icons.Rounded.GraphicEq, tr("আশেপাশের শব্দ কমান", "Reduce background noise"), tr("ফ্যান ও গাড়ির মতো একটানা শব্দ কম যাবে", "Less fan and traffic noise"), { m.toggleNoise() }) {
-                        Switch(m.noiseOff.value, { m.toggleNoise() }, colors = SwitchDefaults.colors(checkedTrackColor = Blue, checkedThumbColor = Color.White, uncheckedTrackColor = Navy2))
+                    if (m.canClean.value) {
+                        MenuRow(Icons.Rounded.GraphicEq, tr("আশেপাশের শব্দ কমান", "Reduce background noise"), tr("ফ্যান ও গাড়ির মতো একটানা শব্দ কম যাবে", "Less fan and traffic noise"), { m.toggleNoise() }) {
+                            Switch(m.noiseOff.value, { m.toggleNoise() }, colors = SwitchDefaults.colors(checkedTrackColor = Blue, checkedThumbColor = Color.White, uncheckedTrackColor = Navy2))
+                        }
+                        Spacer(Modifier.height(10.dp))
                     }
-                    Spacer(Modifier.height(10.dp))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PillAction(Icons.Rounded.Cameraswitch, L.t("flip")) { m.flipCamera() }
-                    PillAction(if (m.speakerOn.value) Icons.Rounded.VolumeUp else Icons.Rounded.Hearing,
-                        L.t("speaker"), on = m.speakerOn.value) { m.toggleSpeaker() }
-                    Spacer(Modifier.weight(1f))
-                    LangSwitch(dark = true)
-                }
-                Spacer(Modifier.height(12.dp))
-                Text(L.t("background"), color = Color(0xCCFFFFFF), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    BG_OPTIONS.forEach { opt ->
-                        val sel = m.bg.value.key == opt.key
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { m.setBackground(opt) }) {
-                            Box(
-                                Modifier.size(68.dp, 50.dp).clip(RoundedCornerShape(10.dp))
-                                    .border(2.dp, if (sel) Sky else Color(0x22FFFFFF), RoundedCornerShape(10.dp))
-                                    .background(Navy3),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                when (opt.resId) {
-                                    null -> Icon(Icons.Rounded.Block, null, tint = Color.White)
-                                    0 -> Icon(Icons.Rounded.BlurOn, null, tint = Color.White)
-                                    else -> Image(painterResource(opt.resId), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PillAction(Icons.Rounded.Cameraswitch, L.t("flip")) { m.flipCamera() }
+                        PillAction(if (m.speakerOn.value) Icons.Rounded.VolumeUp else Icons.Rounded.Hearing,
+                            L.t("speaker"), on = m.speakerOn.value) { m.toggleSpeaker() }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(L.t("background"), color = Color(0xCCFFFFFF), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.weight(1f))
+                        LangSwitch(dark = true)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        BG_OPTIONS.forEach { opt ->
+                            val sel = m.bg.value.key == opt.key
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { m.setBackground(opt) }) {
+                                Box(
+                                    Modifier.size(68.dp, 50.dp).clip(RoundedCornerShape(10.dp))
+                                        .border(2.dp, if (sel) Sky else Color(0x22FFFFFF), RoundedCornerShape(10.dp))
+                                        .background(Navy3),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    when (opt.resId) {
+                                        null -> Icon(Icons.Rounded.Block, null, tint = Color.White)
+                                        0 -> Icon(Icons.Rounded.BlurOn, null, tint = Color.White)
+                                        else -> Image(painterResource(opt.resId), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                    }
                                 }
+                                Spacer(Modifier.height(3.dp))
+                                Text(L.t(opt.key), color = if (sel) Sky else Color.White, fontSize = 11.sp)
                             }
-                            Spacer(Modifier.height(3.dp))
-                            Text(L.t(opt.key), color = if (sel) Sky else Color.White, fontSize = 11.sp)
                         }
                     }
                 }

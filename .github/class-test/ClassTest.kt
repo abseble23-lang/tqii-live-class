@@ -64,10 +64,20 @@ class ClassTest {
     private class Eye : VideoSink { @Volatile var w = 0; @Volatile var h = 0; @Volatile var n = 0; @Volatile var want = false; @Volatile var got: Bitmap? = null
         override fun onFrame(f: VideoFrame) { w = f.rotatedWidth; h = f.rotatedHeight; n++; if (!want) return; want = false; got = bmp(f) }
         fun take(): Bitmap { got = null; want = true; val t = System.currentTimeMillis(); while (got == null && System.currentTimeMillis() - t < 8000) Thread.sleep(50); return got!! } }
-    companion object { fun bmp(f: VideoFrame): Bitmap { val b = f.buffer.toI420()!!; val W = b.width; val H = b.height; val px = IntArray(W * H)
-        for (y in 0 until H) for (x in 0 until W) { val Y = (b.dataY.get(y * b.strideY + x).toInt() and 255) - 16; val U = (b.dataU.get(y / 2 * b.strideU + x / 2).toInt() and 255) - 128; val V = (b.dataV.get(y / 2 * b.strideV + x / 2).toInt() and 255) - 128
-            fun c(v: Double) = v.toInt().coerceIn(0, 255); px[y * W + x] = Color.rgb(c(1.164 * Y + 1.596 * V), c(1.164 * Y - 0.392 * U - 0.813 * V), c(1.164 * Y + 2.017 * U)) }
-        b.release(); return Bitmap.createBitmap(px, W, H, Bitmap.Config.ARGB_8888) } }
+    companion object {
+        private fun c(v: Double) = v.toInt().coerceIn(0, 255)
+        fun bmp(f: VideoFrame): Bitmap {
+            val b = f.buffer.toI420()!!; val w = b.width; val h = b.height; val px = IntArray(w * h)
+            for (y in 0 until h) for (x in 0 until w) {
+                val l = 1.164 * ((b.dataY.get(y * b.strideY + x).toInt() and 255) - 16)
+                val u = (b.dataU.get(y / 2 * b.strideU + x / 2).toInt() and 255) - 128
+                val v = (b.dataV.get(y / 2 * b.strideV + x / 2).toInt() and 255) - 128
+                px[y * w + x] = Color.rgb(c(l + 1.596 * v), c(l - 0.392 * u - 0.813 * v), c(l + 2.017 * u))
+            }
+            b.release()
+            return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+        }
+    }
     private fun lum(b: Bitmap): Double { var s = 0.0; var n = 0; for (y in 0 until b.height step 8) for (x in 0 until b.width step 8) { val c = b.getPixel(x, y); s += .3 * Color.red(c) + .59 * Color.green(c) + .11 * Color.blue(c); n++ }; return s / n }
     private fun <T> field(o: Any, n: String): T = o.javaClass.getDeclaredField(n).let { it.isAccessible = true; @Suppress("UNCHECKED_CAST") (it.get(o) as T) }
     private fun factory(m: CallManager) = field<PeerConnectionFactory>(m, "factory")

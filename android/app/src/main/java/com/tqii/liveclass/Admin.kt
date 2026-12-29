@@ -44,8 +44,10 @@ class AdminData {
     var calls by mutableStateOf<List<CallInfo>>(emptyList())
     var students by mutableStateOf<List<StudentRow>>(emptyList())
     var people by mutableStateOf<List<Person>>(emptyList())
-    var access by mutableStateOf<Set<String>>(emptySet())
     var talk by mutableStateOf(Talk(emptyList(), emptyList(), 0, null))
+    var groups by mutableStateOf<GroupBook?>(null)
+    /** Classes the main admin opened to me one by one. */
+    var watch by mutableStateOf<List<WatchClass>>(emptyList())
     var loading by mutableStateOf(true)
     var error by mutableStateOf("")
     val live get() = calls.filter { it.status == "active" || it.status == "ringing" }
@@ -57,11 +59,13 @@ class AdminData {
             calls = Api.recentCalls(100)
             students = Api.students()
             people = Api.people()
-            access = try { Api.accessList() } catch (e: Exception) { e.pass(); emptySet() }
+            if (Api.me?.isSuper != true) watch = Site.watchList()
             error = ""
         } catch (e: Exception) { e.pass(); error = L.t("netError") }
         loading = false
     }
+
+    suspend fun loadGroups() { try { groups = Site.groupBook() } catch (e: Exception) { e.pass(); error = L.t("netError") } }
 
     suspend fun loadTalk() { if (Api.me?.isSuper == true) try { talk = Site.talk() } catch (e: Exception) { e.pass() } }
 }
@@ -74,7 +78,7 @@ fun errText(e: Exception): String {
 
 /** What admin pages may ask the app to do. */
 class AdminNav(val open: (Go) -> Unit, val back: () -> Unit, val panel: (String) -> Unit, val join: (CallInfo) -> Unit, val callClass: (Contact) -> Unit,
-               val chat: (String, String) -> Unit, val callPerson: (id: String, name: String, camera: Boolean) -> Unit, val say: (String) -> Unit, val reload: () -> Unit, val logout: () -> Unit)
+               val chat: (String, String) -> Unit, val callPerson: (id: String, name: String, camera: Boolean) -> Unit, val watch: (WatchClass, String) -> Unit, val say: (String) -> Unit, val reload: () -> Unit, val logout: () -> Unit)
 
 @Composable
 fun AdminRoot(onLogout: () -> Unit) {
@@ -114,6 +118,7 @@ fun AdminRoot(onLogout: () -> Unit) {
         callClass = { c -> scope.launch { try { act.openCall(Api.startCall(c.teacherId, c.studentId), c.teacherId, c.studentId, "${c.teacherName}, ${c.studentName}", outgoing = true) } catch (e: Exception) { toast = errText(e) } } },
         chat = { t, s -> stack = stack + Go("chat", t, s) },
         callPerson = { id, name, camera -> scope.launch { try { act.openOffice(Site.startCall(id), name, camera) } catch (e: Exception) { toast = errText(e) } } },
+        watch = { w, call -> act.openCall(call, w.teacherId, w.studentId, "${w.teacher}, ${w.student}", outgoing = false) },
         say = { toast = it }, reload = { scope.launch { d.load(); d.loadTalk() } },
         logout = { scope.launch { Api.logout(); Panel.clearSession(); web.web?.destroy(); web.web = null; onLogout() } }
     )
@@ -152,10 +157,11 @@ fun AdminRoot(onLogout: () -> Unit) {
                     OfficeChat(p.id, name, o?.optString("kind") ?: "teacher", nav.back) { nav.callPerson(p.id, name, it) }
                 }
                 "group" -> d.talk.groups.firstOrNull { it.optString("id") == p.id }.let { g -> GroupChat(p.id, g?.optString("name") ?: "", g?.optInt("members") ?: 0, nav.back) }
-                "groupEdit" -> GroupEdit(d, p.id, nav)
+                "groupEdit" -> GroupEdit(d, p.id, p.sub, nav)
                 "alerts" -> AlertsPage(d, nav)
                 "interview" -> InterviewPage(nav)
-                "access" -> AdminAccess(d, nav)
+                "access" -> AccessPage(nav)
+                "accessEdit" -> AccessEdit(p.id, nav)
                 else -> AdminStudents(d, nav, back = true)
             }
         }) { t ->
@@ -215,7 +221,7 @@ private fun AdminLive(d: AdminData, nav: AdminNav) {
             item {
                 Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                     BigTile(Icons.Rounded.Dashboard, L.t("manage"), ToneBlue, Modifier.weight(1f).fillMaxHeight()) { nav.panel("") }
-                    BigTile(Icons.Rounded.VerifiedUser, L.t("access"), ToneNavy, Modifier.weight(1f).fillMaxHeight()) { nav.open(Go("access")) }
+                    if (sup) BigTile(Icons.Rounded.VerifiedUser, L.t("access"), ToneNavy, Modifier.weight(1f).fillMaxHeight()) { nav.open(Go("access")) }
                 }
             }
             if (sup) item {
@@ -242,6 +248,7 @@ private fun AdminLive(d: AdminData, nav: AdminNav) {
                     GridTile(Icons.Rounded.Star, tr("অভিভাবক রিভিউ", "Guardian reviews"), ToneBlue, w) { nav.panel("/reviews") }
                 }
             }
+            watchPart(d.watch) { w, call -> nav.watch(w, call) }
             item { SectionTitle(L.t("todayClasses")) }
             if (d.loading) item { Loading() } else if (todays.isEmpty()) item { EmptyCard() }
             items(todays, key = { "t" + it.teacherId + it.studentId }) { c ->
@@ -320,33 +327,11 @@ private fun AlertsPage(d: AdminData, nav: AdminNav) {
 private fun AdminTalk(d: AdminData, nav: AdminNav, first: Int = 0) {
     var part by remember { mutableIntStateOf(first) }
     var q by remember { mutableStateOf("") }
+    var groupsAt by remember { mutableStateOf("") }
+    LaunchedEffect(part, d.talk.groups.size) { if (part == 2) d.loadGroups() }
     Page(tr("মেসেজ", "Messages"), adminRole()) {
         item { Segments(listOf(L.t("teacher"), L.t("student"), tr("গ্রুপ", "Groups")), part) { part = it } }
-        if (part == 2) {
-            items(d.talk.groups, key = { it.optString("id") }) { g ->
-                val id = g.optString("id")
-                AppCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        GroupIcon(d.talk.groups.indexOf(g)); Spacer(Modifier.width(11.dp))
-                        Column(Modifier.weight(1f)) { Title(g.optString("name")); Line2(Icons.Rounded.Groups, num(g.optInt("members")) + tr(" জন", " people")) }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        MainButton(tr("মেসেজ পাঠান", "Send message"), Modifier.weight(2.2f), icon = Icons.AutoMirrored.Rounded.Send) { nav.open(Go("group", id)) }
-                        SoftButton(tr("সদস্য", "Members"), Modifier.weight(1f)) { nav.open(Go("groupEdit", id)) }
-                    }
-                }
-            }
-            item {
-                val n = d.talk.groups.size
-                if (n < 3) Row(Modifier.fillMaxWidth().tap { nav.open(Go("groupEdit")) }.panel(edge = Color(0xFF9DBDF7)).padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(46.dp).gloss(ToneCyan, 14.dp, 3.dp), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, null, tint = Color.White) }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) { Title(tr("নতুন গ্রুপ খুলুন", "Open a new group")); Text(tr("৩টির মধ্যে ${num(n)}টি খোলা আছে", "$n of 3 are open"), color = Muted, fontSize = 13.sp) }
-                } else Note(tr("সর্বোচ্চ ৩টি গ্রুপ খোলা আছে। নতুন খুলতে হলে আগে একটি মুছুন।", "All 3 groups are in use. Delete one to open another."))
-            }
-            return@Page
-        }
+        if (part == 2) { groupsPart(d, nav, groupsAt, { groupsAt = it }); return@Page }
         item { SearchField(q) { q = it } }
         val kind = if (part == 0) "teacher" else "student"
         val list = d.talk.people.filter { it.optString("kind") == kind && (q.isBlank() || it.optString("name").contains(q.trim(), true)) }
@@ -362,66 +347,9 @@ private fun AdminTalk(d: AdminData, nav: AdminNav, first: Int = 0) {
 }
 
 @Composable
-private fun SearchField(q: String, onChange: (String) -> Unit) = OutlinedTextField(
+fun SearchField(q: String, onChange: (String) -> Unit) = OutlinedTextField(
     q, onChange, Modifier.fillMaxWidth(), placeholder = { Text(L.t("search"), color = Muted) }, singleLine = true, leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Blue) }, shape = RoundedCornerShape(16.dp), colors = fieldColors()
 )
-
-@Composable
-private fun GroupEdit(d: AdminData, id: String, nav: AdminNav) {
-    val scope = rememberCoroutineScope()
-    val g = remember { d.talk.groups.firstOrNull { it.optString("id") == id } }
-    var name by remember { mutableStateOf(g?.optString("name") ?: "") }
-    var all by remember { mutableStateOf(g?.optBoolean("all_teachers") ?: true) }
-    var picked by remember { mutableStateOf<Set<String>?>(if (g == null) emptySet() else null) }
-    var busy by remember { mutableStateOf(false) }
-    var err by remember { mutableStateOf("") }
-    var ask by remember { mutableStateOf(false) }
-    LaunchedEffect(id) { if (g != null) picked = try { Site.members(id) } catch (e: Exception) { e.pass(); err = errText(e); emptySet() } }
-    fun save(work: suspend () -> Unit) {
-        busy = true; err = ""
-        scope.launch {
-            try { work(); d.loadTalk(); nav.say(L.t("saved")); nav.back() }
-            catch (e: Exception) { e.pass(); err = if (e.message.orEmpty().contains("max_groups")) tr("সর্বোচ্চ ৩টি গ্রুপ খোলা যায়।", "At most 3 groups can be open.") else errText(e) }
-            busy = false
-        }
-    }
-    Page(if (g == null) tr("নতুন গ্রুপ", "New group") else tr("গ্রুপের সদস্য", "Group members"), tr("শুধু আপনি লিখতে পারবেন, সদস্যরা পড়বেন", "Only you write, members read"), onBack = nav.back) {
-        item { AppCard { Field(tr("গ্রুপের নাম", "Group name"), name, 60, 1, tr("যেমন: সকল শিক্ষক", "For example: All teachers")) { name = it } } }
-        item {
-            Row(Modifier.fillMaxWidth().panel().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { Title(tr("সকল শিক্ষক", "All teachers")); Text(tr("নতুন শিক্ষক এলে নিজে থেকেই যুক্ত হবেন", "New teachers are added by themselves"), color = Muted, fontSize = 13.sp) }
-                BlueSwitch(all) { all = it }
-            }
-        }
-        if (!all) {
-            if (picked == null) item { Loading() }
-            else items(d.talk.people.filter { it.optString("kind") == "teacher" }, key = { it.optString("id") }) { o ->
-                val k = o.optString("id"); val on = k in picked!!
-                Row(Modifier.fillMaxWidth().tap { picked = if (on) picked!! - k else picked!! + k }.panel(18.dp, if (on) Color(0xFF7FA9F5) else Line).padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
-                    InitialAvatar(o.optString("name"), 42.dp); Spacer(Modifier.width(11.dp)); Title(o.optString("name"), Modifier.weight(1f), size = 16.sp)
-                    Icon(if (on) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null, tint = if (on) Blue else Color(0xFFB9C6E2))
-                }
-            }
-        }
-        if (err.isNotEmpty()) item { Note(err, Tone.BAD) }
-        item {
-            MainButton(if (g == null) tr("গ্রুপ খুলুন", "Open group") else L.t("save"), Modifier.fillMaxWidth(), loading = busy, icon = Icons.Rounded.Check) {
-                when {
-                    name.trim().length < 2 -> err = tr("গ্রুপের নাম লিখুন", "Write a group name")
-                    !all && picked.isNullOrEmpty() -> err = tr("অন্তত একজন সদস্য বাছুন", "Choose at least one member")
-                    else -> save { Site.saveGroup(g?.optString("id"), name.trim(), all, if (all) emptyList() else picked!!) }
-                }
-            }
-        }
-        if (g != null) item { SoftButton(tr("গ্রুপ মুছুন", "Delete group"), Modifier.fillMaxWidth(), Icons.Rounded.DeleteOutline, LiveRed) { ask = true } }
-    }
-    if (ask) AlertDialog(
-        onDismissRequest = { ask = false }, containerColor = Color.White, title = { Title(L.t("confirmDelete")) },
-        text = { Text(tr("গ্রুপের সব মেসেজ ও ছবি মুছে যাবে।", "All messages and photos of the group will be deleted.")) },
-        confirmButton = { TextButton(onClick = { ask = false; save { Site.deleteGroup(id) } }) { Text(L.t("delete"), color = LiveRed) } },
-        dismissButton = { TextButton(onClick = { ask = false }) { Text(L.t("cancel"), color = Muted) } }
-    )
-}
 
 @Composable
 fun BlueSwitch(on: Boolean, onChange: (Boolean) -> Unit) = Switch(on, onChange, colors = SwitchDefaults.colors(
@@ -625,29 +553,6 @@ private fun AdminCalls(d: AdminData, nav: AdminNav) = Page(L.t("calls"), adminRo
     }
 }
 
-// ---------------- Join access ----------------
-@Composable
-private fun AdminAccess(d: AdminData, nav: AdminNav) {
-    val scope = rememberCoroutineScope()
-    val staff = d.people.filter { it.role != null && it.role != "super_admin" && it.active }
-    Page(L.t("access"), "TQII Admin", onBack = nav.back) {
-        item { Text(L.t("accessHint"), color = Muted, fontSize = 13.sp) }
-        if (d.loading) item { Loading() } else if (staff.isEmpty()) item { EmptyCard() }
-        items(staff, key = { it.id }) { p ->
-            val on = p.id in d.access
-            Row(Modifier.fillMaxWidth().panel(18.dp, if (on) Color(0xFF7FA9F5) else Line).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                InitialAvatar(p.name, 44.dp); Spacer(Modifier.width(11.dp))
-                Column(Modifier.weight(1f)) {
-                    Title(p.name, size = 16.sp)
-                    Text((if (p.role == "teacher") L.t("teacher") else L.t("admins")) + (p.phone?.let { ", $it" } ?: ""), fontSize = 12.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Spacer(Modifier.width(8.dp))
-                BlueSwitch(on) { v -> scope.launch { try { Api.setAccess(p.id, v); d.load() } catch (e: Exception) { nav.say(errText(e)) } } }
-            }
-        }
-    }
-}
-
 // ---------------- Settings ----------------
 @Composable
 private fun AdminMore(d: AdminData, nav: AdminNav) {
@@ -660,8 +565,8 @@ private fun AdminMore(d: AdminData, nav: AdminNav) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
             FullScreenBanner()
             SettingRow(Icons.Rounded.Groups, L.t("studentLogins")) { nav.open(Go("logins")) }
-            SettingRow(Icons.Rounded.VerifiedUser, L.t("access")) { nav.open(Go("access")) }
             if (sup) {
+                SettingRow(Icons.Rounded.VerifiedUser, L.t("access")) { nav.open(Go("access")) }
                 SettingRow(Icons.Rounded.Visibility, tr("তদারকি", "Supervision"), badge = d.talk.alerts) { nav.open(Go("alerts")) }
                 SettingRow(Icons.Rounded.VideoCall, tr("ইন্টারভিউ", "Interview")) { nav.open(Go("interview")) }
             }

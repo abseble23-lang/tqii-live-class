@@ -438,7 +438,7 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
             ) {
                 if (!m.office) {
                     MenuRow(Icons.AutoMirrored.Rounded.Chat, L.t("chat"), "", { moreOpen = false; chatOpen = true; m.chatOpen = true; m.unread.value = 0 }) {
-                        if (m.unread.value > 0) Box(Modifier.defaultMinSize(minWidth = 24.dp).height(24.dp).clip(CircleShape).background(Amber), contentAlignment = Alignment.Center) {
+                        if (m.unread.value > 0) Box(Modifier.defaultMinSize(minWidth = 24.dp).height(24.dp).clip(CircleShape).background(Color(0xFFFFB020)), contentAlignment = Alignment.Center) {
                             Text(if (m.unread.value > 9) "9+" else "${m.unread.value}", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         }
                     }
@@ -506,7 +506,7 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
             }
             Box {
                 CtrlButton(q, L.t("more"), if (moreOpen) Blue else Glass, { moreOpen = !moreOpen }) { Icon(Icons.Rounded.MoreVert, null, tint = Color.White, modifier = Modifier.size(q * .52f)) }
-                if (m.unread.value > 0 && !moreOpen) Box(Modifier.align(Alignment.TopEnd).size(14.dp).clip(CircleShape).background(Color(0xFF14275C)).padding(2.dp).clip(CircleShape).background(Amber))
+                if (m.unread.value > 0 && !moreOpen) Box(Modifier.align(Alignment.TopEnd).size(14.dp).clip(CircleShape).background(Color(0xFF14275C)).padding(2.dp).clip(CircleShape).background(Color(0xFFFFB020)))
             }
             CtrlButton(q, m.endLabel(), LiveRed, { confirmEnd = true }, wide = 1.36f) { Icon(Icons.Rounded.CallEnd, null, tint = Color.White, modifier = Modifier.size(q * .58f)) }
         }

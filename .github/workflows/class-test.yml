@@ -2,7 +2,7 @@ name: Class test
 on:
   push:
     branches: [claude/modest-heisenberg-apexij]
-    paths: [".github/class-test/**", ".github/workflows/class-test.yml"]
+    paths: ["android/app/src/**", ".github/class-test/**", ".github/workflows/class-test.yml"]
 permissions:
   contents: read
 jobs:

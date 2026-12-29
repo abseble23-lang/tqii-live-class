@@ -21,7 +21,7 @@ class FilesTest {
     private val ctx = ins.targetContext.applicationContext
     private fun shot(n: String) { ins.uiAutomation.takeScreenshot()?.let { val b = it.copy(Bitmap.Config.ARGB_8888, false); File(ctx.filesDir, "shots").mkdirs(); File(ctx.filesDir, "shots/$n.jpg").outputStream().use { o -> Bitmap.createScaledBitmap(b, 540, b.height * 540 / b.width, true).compress(Bitmap.CompressFormat.JPEG, 82, o) } } }
     private val page = """<html><head><meta name=viewport content="width=device-width"><title>start</title><style>body{margin:0;min-height:100vh;background:#eceaf6;font:18px sans-serif}h1{margin:0;padding:18px;font-size:24px}.top,.pill{display:none}.room{background:#f3f6ff}.room .top{display:block;background:#1746c9;color:#fff;padding:16px}.room h1{display:none}.pill{display:block;position:fixed;right:14px;bottom:10px;background:#2563eb;color:#fff;border-radius:20px;padding:14px 20px}.room .pill{display:none}</style></head><body><div class=top>Room</div><h1>Page</h1><div class=pill>Menu</div><video id=v width=300 height=170 controls></video><script>
-function sha(b){return b.arrayBuffer().then(function(a){return b.size+':'+new Uint8Array(a).reduce(function(s,x){return (s*31+x)>>>0},7)})}
+function sha(b){return new Response(b).arrayBuffer().then(function(a){return b.size+':'+new Uint8Array(a).reduce(function(s,x){return (s*31+x)>>>0},7)})}
 function make(n,t){var u=new Uint8Array(n);for(var i=0;i<n;i++)u[i]=(i*7+(i>>8))&255;return new Blob([u],{type:t})}
 async function go(){try{for(var i=0;i<100&&!window.TQIIFiles;i++)await new Promise(r=>setTimeout(r,100));
  var b=make(3000001,'video/mp4'),p=[];var r=await TQIIFiles.save(b,'TQII ব্রডকাস্ট - 2026/12 - নমুনা.mp4',false,x=>p.push(x));var s=await sha(b);

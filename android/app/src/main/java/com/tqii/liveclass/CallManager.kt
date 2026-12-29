@@ -10,6 +10,7 @@ import android.net.Network
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -105,6 +106,10 @@ class CallManager(
     val book = mutableStateOf<BookBoard?>(null)
     val bookBusy = mutableStateOf<Pair<String, Int>?>(null)
     val bookFailed = mutableStateOf(false)
+    /** the page the book opened on because the last class stopped there; 0: none */
+    val bookFrom = mutableIntStateOf(0)
+    private var placeJob: Job? = null
+    private var placeDue: BookAt? = null
     val bookPlace: String get() = studentId.ifBlank { teacherId.ifBlank { "call" } }
     val frontCamera = mutableStateOf(true)
     val connected = mutableStateOf(false)
@@ -243,6 +248,7 @@ class CallManager(
 
     /** A phone can fail to open its microphone, and then nobody hears this person. Open it again when no sound comes from it. */
     private fun watchMic() {
+        scope.launch { while (true) { delay(4000); watchFlow() } }
         micWatch = scope.launch {
             while (true) {
                 delay(4000)
@@ -441,6 +447,7 @@ class CallManager(
             source.capturerObserver.onCapturerStarted(true)
             h.startListening { frame -> source.capturerObserver.onFrameCaptured(frame) }
             screenHelper = h; screenSource = source
+            bookFrom.intValue = if (peers.values.any { it.book.value != null }) 0 else page
             book.value = board
             showScreen(factory.createVideoTrack("book0", source))
             bookTurned()
@@ -455,8 +462,19 @@ class CallManager(
     /** Another page is open: remember it for the next class and tell the others. */
     fun bookTurned() {
         val b = book.value ?: return
-        Books.remember(ctx, bookPlace, BookAt(b.book.key, b.page, b.book.title))
+        val at = BookAt(b.book.key, b.page, b.book.title)
+        Books.remember(ctx, bookPlace, at)
         sendState()
+        // page after page is written once the turning has stopped
+        placeDue = at; placeJob?.cancel()
+        placeJob = scope.launch { delay(1500); writePlace() }
+    }
+    /** The class's place in the book, for every device. */
+    private fun writePlace() {
+        val at = placeDue ?: return
+        placeDue = null; placeJob?.cancel()
+        if (office || meet) return
+        CoroutineScope(Dispatchers.IO).launch { try { Site.keepPage("class", at.key, at.page, callId) } catch (e: Exception) { Log.w("Call", "page", e) } }
     }
 
     /** This picture goes out in place of my camera, and my face moves next to it. */
@@ -475,20 +493,51 @@ class CallManager(
         if (t != null) tune(s, uid, face = true)
     }
 
+    /** what each line carries just now, when it is less than usual */
+    private val caps = HashMap<String, Int>()
+    private fun most(uid: String, face: Boolean) = if (face) (if (uid in relayed) 260_000 else 350_000) else if (uid in relayed) 600_000 else if (sharing.value) 1_500_000 else 900_000
+    /** The voice goes before every picture. */
+    private fun voiceFirst(s: RtpSender) {
+        try {
+            val p = s.parameters
+            p.encodings.firstOrNull()?.let { it.bitratePriority = 4.0; it.networkPriority = org.webrtc.Priority.HIGH } ?: return
+            s.parameters = p
+        } catch (e: Exception) { Log.w("Call", "voice", e) }
+    }
+    /** Every few seconds: how much of what I send arrives? The picture takes less room when much is lost, so the voice stays whole. */
+    private fun watchFlow() = pcs.toMap().forEach { (uid, pc) ->
+        if (peers[uid]?.connected?.value != true) return@forEach
+        pc.getStats { rep ->
+            val lost = rep.statsMap.values.filter { it.type == "remote-inbound-rtp" }.mapNotNull { (it.members["fractionLost"] as? Number)?.toDouble() }.maxOrNull() ?: return@getStats
+            scope.launch {
+                if (pcs[uid] !== pc) return@launch
+                val top = most(uid, false); val was = minOf(top, caps[uid] ?: top); val now = nextCap(was, lost, top)
+                if (now >= top) caps.remove(uid) else caps[uid] = now
+                if (now == was) return@launch
+                Diag.log("flow: ${(lost * 100).toInt()}% lost, picture ${now / 1000} kbps")
+                videoSenders[uid]?.let { tune(it, uid) }
+                faceSenders[uid]?.takeIf { sharing.value }?.let { tune(it, uid, face = true) }
+            }
+        }
+    }
+
     /** Through the relay server the picture is sent smaller, so that a month of classes stays in the free allowance. */
     private fun tune(s: RtpSender, uid: String, face: Boolean = false) {
         try {
             val p = s.parameters
             val e = p.encodings.firstOrNull() ?: return
-            e.maxBitrateBps = if (face) 200_000 else if (uid in relayed) 600_000 else if (sharing.value) 1_500_000 else 900_000
-            e.scaleResolutionDownBy = if (face) 2.0 else 1.0
-            p.degradationPreference = if (sharing.value && !face) RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION else RtpParameters.DegradationPreference.BALANCED
+            e.maxBitrateBps = minOf(if (face) (caps[uid] ?: 1_050_000) / 3 else caps[uid] ?: Int.MAX_VALUE, most(uid, face))
+            // the small face next to a book is still 480 dots wide
+            e.scaleResolutionDownBy = if (face) 4.0 / 3 else 1.0
+            // a face keeps moving and gets softer on a weak line; a page or a screen stays sharp and moves less
+            p.degradationPreference = if (sharing.value && !face) RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION else RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
             s.parameters = p
         } catch (e: Exception) { Log.w("Call", "tune", e) }
     }
 
     /** Is this side reached directly or through the relay server? */
     private fun checkRoute(uid: String, pc: PeerConnection) {
+        audioSenders[uid]?.let(::voiceFirst)
         pc.getStats { rep ->
             val all = rep.statsMap
             val pair = all.values.firstOrNull { it.type == "transport" }?.members?.get("selectedCandidatePairId")?.let { all[it.toString()] } ?: return@getStats
@@ -508,6 +557,7 @@ class CallManager(
         videoSenders.forEach { (uid, s) -> s.setTrack(localVideo.value, false); tune(s, uid) }
         faceSenders.keys.forEach { sendFace(it) }
         val wasBook = book.value
+        if (wasBook != null) writePlace()
         book.value = null; wasBook?.close()
         if (wasBook != null) screenHelper?.stopListening()
         recorder?.forget(screenTrack)
@@ -767,7 +817,7 @@ class CallManager(
     }
 
     private fun closePc(uid: String) {
-        videoSenders.remove(uid); audioSenders.remove(uid); faceSenders.remove(uid); relayed.remove(uid)
+        caps.remove(uid); videoSenders.remove(uid); audioSenders.remove(uid); faceSenders.remove(uid); relayed.remove(uid)
         iceReady.remove(uid)
         outIce.remove(uid)
         recorder?.let { r -> r.forget(peers[uid]?.video?.value); r.forget(peers[uid]?.face?.value); r.forget(voices[uid]) }
@@ -932,3 +982,9 @@ private suspend fun PeerConnection.awaitSetRemote(sdp: SessionDescription): Unit
             override fun onSetFailure(error: String?) { if (cont.isActive) cont.resumeWithException(RuntimeException(error)) }
         }, sdp)
     }
+
+/** How much picture a line carries (lib/flow.ts on the website). [lost]: the part of the packets that did not arrive. */
+fun nextCap(now: Int, lost: Double, most: Int, least: Int = 120_000): Int =
+    if (lost > 0.08) maxOf(least, (now * (if (lost > 0.2) 0.45 else 0.65)).toInt())
+    else if (lost < 0.02) minOf(most, (now * 1.25).toInt())
+    else minOf(most, now)

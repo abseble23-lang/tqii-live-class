@@ -577,7 +577,6 @@ fun PillAction(icon: ImageVector, label: String, on: Boolean = false, onClick: (
 }
 
 private val Glass = Color(0x24FFFFFF)
-private val Amber = Color(0xFFFFB020)
 
 @Composable
 fun CtrlButton(size: Dp, label: String, back: Color, onClick: () -> Unit, text: Color = Color(0xFFE8EFFF), wide: Float = 1f, face: @Composable () -> Unit) {

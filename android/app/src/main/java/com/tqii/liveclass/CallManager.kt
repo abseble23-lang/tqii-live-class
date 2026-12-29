@@ -59,6 +59,8 @@ class PeerState(val uid: String, name: String, role: String) {
     val mic = mutableStateOf(true)
     val cam = mutableStateOf(true)
     val sharing = mutableStateOf(false)
+    /** they are recording the class */
+    val rec = mutableStateOf(false)
     /** the book open on their side, while they show it */
     val book = mutableStateOf<BookAt?>(null)
     val connected = mutableStateOf(false)
@@ -111,6 +113,15 @@ class CallManager(
     /** the noise around me is being taken out */
     val noiseOff = mutableStateOf(false)
     val canClean = mutableStateOf(false)
+    /** soft light on my camera */
+    val light = mutableStateOf(ctx.getSharedPreferences("call", Context.MODE_PRIVATE).getBoolean("light", true))
+    /** when my recording began (elapsedRealtime), 0 when there is none */
+    val recSince = mutableStateOf(0L)
+    val recSaving = mutableStateOf(false)
+    private var recorder: ClassRecorder? = null
+    private var recWatch: Job? = null
+    private val voices = HashMap<String, AudioTrack>() // what the others say, by person
+    @Volatile private var tappedAt = 0L
     val bg = mutableStateOf(BG_OPTIONS[0])
     var chatOpen = false
 
@@ -175,7 +186,15 @@ class CallManager(
         val sound = JavaAudioDeviceModule.builder(ctx)
             .setUseHardwareAcousticEchoCanceler(true)
             .setUseHardwareNoiseSuppressor(clean == null)
-            .setSamplesReadyCallback { heardAt = SystemClock.elapsedRealtime() }
+            .setSamplesReadyCallback { s ->
+                heardAt = SystemClock.elapsedRealtime()
+                // for the recording, on a phone where the cleaned voice can't be had
+                val r = recorder
+                if (r != null && micOn.value && heardAt - tappedAt > 300 && s.audioFormat == android.media.AudioFormat.ENCODING_PCM_16BIT) {
+                    val n = s.data.size / 2 / s.channelCount; val x = java.nio.ByteBuffer.wrap(s.data).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+                    r.mine.push(ShortArray(n) { i -> x.get(i * s.channelCount) }, n, s.sampleRate)
+                }
+            }
             .createAudioDeviceModule()
         adm = sound
         factory = PeerConnectionFactory.builder()
@@ -286,6 +305,7 @@ class CallManager(
         val capturer = enumerator.createCapturer(name, null)
         val helper = SurfaceTextureHelper.create("camera", egl.eglBaseContext)
         val source = factory.createVideoSource(false)
+        bgProcessor.light = FaceLight(helper.handler).also { it.on = light.value }
         source.setVideoProcessor(bgProcessor)
         capturer.initialize(helper, ctx, source.capturerObserver)
         if (camOn.value) capturer.startCapture(640, 480, 24)
@@ -327,6 +347,56 @@ class CallManager(
     fun setBackground(opt: BgOption) {
         bg.value = opt
         bgProcessor.option = opt
+    }
+
+    fun toggleLight() {
+        light.value = !light.value
+        bgProcessor.light?.on = light.value
+        ctx.getSharedPreferences("call", Context.MODE_PRIVATE).edit().putBoolean("light", light.value).apply()
+    }
+
+    // ---------------- recording ----------------
+    /** Records the class on this phone, or ends that; the video lies in the gallery then. */
+    fun toggleRecord() {
+        if (recorder != null) { recSaving.value = true; recorder?.stop(); return }
+        if (ClassRecorder.room() < 300_000_000) { say(tr("ফোনে জায়গা কম। কিছু জায়গা খালি করে আবার চাপুন।", "Not enough space on the phone. Free some and try again.")); return }
+        val with = peers.values.joinToString(", ") { it.name.value }
+        val r = ClassRecorder(ctx, egl.eglBaseContext, with) { saved, full -> recorded(saved, full) }
+        recorder = r
+        recSince.value = SystemClock.elapsedRealtime()
+        cleaner?.tap = { x, n -> tappedAt = SystemClock.elapsedRealtime(); if (micOn.value) r.mine.push(x, n, 48000) }
+        r.start()
+        recWatch = scope.launch { while (true) { r.show(recTiles()); voices.values.forEach { r.hear(it) }; delay(250) } }
+        sendState()
+    }
+
+    private fun say(text: String) = android.widget.Toast.makeText(ctx, text, android.widget.Toast.LENGTH_LONG).show()
+
+    private fun recorded(saved: Boolean, full: Boolean) {
+        cleaner?.tap = null; recWatch?.cancel(); recWatch = null; recorder = null
+        recSince.value = 0L; recSaving.value = false
+        say(when {
+            !saved -> tr("রেকর্ড করা যায়নি। আবার চেষ্টা করুন।", "The recording didn't work. Try again.")
+            full -> tr("ফোনের জায়গা শেষ, তাই রেকর্ড থেমেছে। এ পর্যন্ত ভিডিও গ্যালারিতে আছে।", "The phone is full, so the recording stopped. What was recorded is in the gallery.")
+            else -> tr("ভিডিওটা ফোনের গ্যালারিতে জমা হয়েছে", "The video is saved in the phone's gallery")
+        })
+        if (!ended.value) sendState()
+    }
+
+    /** Everyone as they should stand in the recording. */
+    private fun recTiles(): List<RecTile> {
+        val out = ArrayList<RecTile>(); val mineBig = sharing.value && screenTrack != null
+        if (mineBig) {
+            out += RecTile("me", myName, screenTrack, true, big = true, page = book.value != null)
+            out += RecTile("me-face", myName, localVideo.value, camOn.value)
+        } else out += RecTile("me", myName, localVideo.value, camOn.value)
+        var bigTaken = mineBig
+        peers.values.sortedBy { it.uid }.forEach { p ->
+            val here = p.conn.value == "connected"; val big = p.sharing.value && here && !bigTaken; if (big) bigTaken = true
+            out += RecTile(p.uid, p.name.value, p.video.value, here && (p.cam.value || p.sharing.value), big = big, page = big && p.book.value != null)
+            if (big && p.cam.value && p.face.value != null) out += RecTile(p.uid + "-face", p.name.value, p.face.value, true)
+        }
+        return out.take(5)
     }
 
     fun startShare(projectionData: Intent) {
@@ -440,6 +510,7 @@ class CallManager(
         val wasBook = book.value
         book.value = null; wasBook?.close()
         if (wasBook != null) screenHelper?.stopListening()
+        recorder?.forget(screenTrack)
         try { screenCapturer?.stopCapture() } catch (_: Exception) {}
         screenCapturer?.dispose(); screenCapturer = null
         screenTrack?.dispose(); screenTrack = null
@@ -470,7 +541,7 @@ class CallManager(
 
     private fun sendState() {
         channel?.broadcast("state", JSONObject().put("from", myId)
-            .put("mic", micOn.value).put("cam", camOn.value).put("sharing", sharing.value).put("book", book.value?.let { BookAt(it.book.key, it.page, it.book.title).json() } ?: JSONObject.NULL))
+            .put("mic", micOn.value).put("cam", camOn.value).put("sharing", sharing.value).put("rec", recSince.value != 0L).put("book", book.value?.let { BookAt(it.book.key, it.page, it.book.title).json() } ?: JSONObject.NULL))
     }
 
     // ---------------- signaling ----------------
@@ -539,6 +610,7 @@ class CallManager(
                 p.mic.value = payload.optBoolean("mic", true)
                 p.cam.value = payload.optBoolean("cam", true)
                 p.sharing.value = payload.optBoolean("sharing", false)
+                p.rec.value = payload.optBoolean("rec", false)
                 val theirs = if (p.sharing.value) BookAt.of(payload.optJSONObject("book")) else null
                 // whoever opens a book last shows it: mine closes
                 if (theirs != null && p.book.value == null && book.value != null) stopShare()
@@ -698,6 +770,8 @@ class CallManager(
         videoSenders.remove(uid); audioSenders.remove(uid); faceSenders.remove(uid); relayed.remove(uid)
         iceReady.remove(uid)
         outIce.remove(uid)
+        recorder?.let { r -> r.forget(peers[uid]?.video?.value); r.forget(peers[uid]?.face?.value); r.forget(voices[uid]) }
+        voices.remove(uid)
         peers[uid]?.video?.value = null
         peers[uid]?.face?.value = null
         pcs.remove(uid)?.let { pc ->
@@ -732,6 +806,7 @@ class CallManager(
         }
         override fun onTrack(transceiver: RtpTransceiver) {
             val t = transceiver.receiver.track()
+            if (t is AudioTrack) { scope.launch { if (current()) voices[uid] = t } }
             if (t !is VideoTrack) return
             // the second picture is the face of someone who is sharing a screen
             val face = (videoMids[uid]?.indexOf(transceiver.mid) ?: 0) > 0
@@ -786,6 +861,9 @@ class CallManager(
 
     fun leave() {
         Diag.log("leave")
+        recWatch?.cancel(); cleaner?.tap = null
+        recorder?.stop(wait = true)
+        Diag.log("light: ${bgProcessor.light?.done ?: 0} pictures, ${"%.1f".format(bgProcessor.light?.cost ?: 0.0)} ms")
         heartbeatJob?.cancel(); micWatch?.cancel()
         val id = callId
         val ringingByMe = callStatus.value == "ringing"
@@ -806,6 +884,7 @@ class CallManager(
         camCapturer?.dispose(); camCapturer = null
         localVideo.value?.dispose(); localVideo.value = null
         camSource?.dispose(); camSource = null
+        bgProcessor.light?.release(); bgProcessor.light = null
         camHelper?.dispose(); camHelper = null
         audioTrack?.dispose(); audioTrack = null
         audioSource?.dispose(); audioSource = null

@@ -75,6 +75,17 @@ class CallActivity : ComponentActivity() {
         if (r.resultCode == Activity.RESULT_OK && data != null) manager?.startShare(data)
     }
 
+    private val galleryLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) manager?.toggleRecord() else Toast.makeText(this, tr("ভিডিও রাখার অনুমতি না দিলে রেকর্ড করা যাবে না", "Recording needs permission to save the video"), Toast.LENGTH_LONG).show()
+    }
+    /** Up to Android 9 the gallery needs a permission. */
+    private fun record() {
+        val m = manager ?: return
+        if (Build.VERSION.SDK_INT < 29 && m.recSince.value == 0L && ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)
+            galleryLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        else m.toggleRecord()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -124,7 +135,8 @@ class CallActivity : ComponentActivity() {
                             projectionLauncher.launch(mpm.createScreenCaptureIntent())
                         }
                     },
-                    onLeave = { leave() }
+                    onLeave = { leave() },
+                    onRecord = { record() }
                 ) else Box(Modifier.fillMaxSize().background(Navy))
             }
         }
@@ -259,7 +271,7 @@ private fun BookRoom(faces: List<Tile>, m: CallManager, page: @Composable (Modif
 }
 
 @Composable
-fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -> Unit) {
+fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -> Unit, onRecord: () -> Unit = { m.toggleRecord() }) {
     var chatOpen by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
     var confirmEnd by remember { mutableStateOf(false) }
@@ -320,6 +332,17 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
                         color = Color(0x99FFFFFF), fontSize = 12.sp
                     )
                 }
+            }
+            if (m.recSince.value != 0L || m.peers.values.any { it.rec.value }) {
+                Row(
+                    Modifier.clip(CircleShape).background(Color(0x47E5383B)).border(1.5.dp, Color(0xFFFF7A70), CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFFF5146)))
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr("রেকর্ড হচ্ছে", "Recording"), color = Color(0xFFFFE0DC), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+                Spacer(Modifier.width(8.dp))
             }
             val open = m.book.value != null
             if (!m.meet) Row(
@@ -413,28 +436,30 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).clip(RoundedCornerShape(16.dp))
                     .background(Navy2).padding(12.dp)
             ) {
+                if (!m.office) {
+                    MenuRow(Icons.AutoMirrored.Rounded.Chat, L.t("chat"), "", { moreOpen = false; chatOpen = true; m.chatOpen = true; m.unread.value = 0 }) {
+                        if (m.unread.value > 0) Box(Modifier.defaultMinSize(minWidth = 24.dp).height(24.dp).clip(CircleShape).background(Amber), contentAlignment = Alignment.Center) {
+                            Text(if (m.unread.value > 9) "9+" else "${m.unread.value}", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+                MenuRow(Icons.Rounded.WbSunny, tr("ছবির আলো", "Soft light"), tr("কম আলোতেও চেহারা সুন্দর দেখাবে", "Your face looks good even in low light"), { m.toggleLight() }) {
+                    Switch(m.light.value, { m.toggleLight() }, colors = SwitchDefaults.colors(checkedTrackColor = Blue, checkedThumbColor = Color.White, uncheckedTrackColor = Navy2))
+                }
+                Spacer(Modifier.height(8.dp))
+                if (m.canClean.value) {
+                    MenuRow(Icons.Rounded.GraphicEq, tr("আশেপাশের শব্দ কমান", "Reduce background noise"), tr("ফ্যান ও গাড়ির মতো একটানা শব্দ কম যাবে", "Less fan and traffic noise"), { m.toggleNoise() }) {
+                        Switch(m.noiseOff.value, { m.toggleNoise() }, colors = SwitchDefaults.colors(checkedTrackColor = Blue, checkedThumbColor = Color.White, uncheckedTrackColor = Navy2))
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PillAction(Icons.Rounded.Cameraswitch, L.t("flip")) { m.flipCamera() }
                     PillAction(if (m.speakerOn.value) Icons.Rounded.VolumeUp else Icons.Rounded.Hearing,
                         L.t("speaker"), on = m.speakerOn.value) { m.toggleSpeaker() }
                     Spacer(Modifier.weight(1f))
                     LangSwitch(dark = true)
-                }
-                if (m.canClean.value) {
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Navy3).clickable { m.toggleNoise() }.padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.GraphicEq, null, tint = Color.White, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(tr("আশেপাশের শব্দ কমান", "Reduce background noise"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            Text(tr("ফ্যান ও গাড়ির মতো একটানা শব্দ কম যাবে", "Less fan and traffic noise"), color = Color(0xB8FFFFFF), fontSize = 12.sp)
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Switch(m.noiseOff.value, { m.toggleNoise() }, colors = SwitchDefaults.colors(checkedTrackColor = Blue, checkedThumbColor = Color.White, uncheckedTrackColor = Navy2))
-                    }
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(L.t("background"), color = Color(0xCCFFFFFF), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -463,28 +488,27 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
             }
         }
 
-        // control bar; on a narrow phone the buttons stand closer, so that the red one keeps its full size
-        val each = if (LocalConfiguration.current.screenWidthDp < 360) 47.dp else 56.dp
+        // the buttons: what every class needs stands in the row, the rest behind the three dots
+        val q = minOf(50f, (LocalConfiguration.current.screenWidthDp - 40) / 8.2f).dp
+        val screenOn = m.sharing.value && m.book.value == null
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top
+            Modifier.padding(horizontal = 8.dp, vertical = 10.dp).widthIn(max = 520.dp).fillMaxWidth().align(Alignment.CenterHorizontally)
+                .clip(RoundedCornerShape(32.dp)).background(Color(0xBD091640)).border(1.dp, Color(0x33A0BEFF), RoundedCornerShape(32.dp)).padding(start = 8.dp, end = 8.dp, top = 11.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top
         ) {
-            CtrlButton(if (m.micOn.value) Icons.Rounded.Mic else Icons.Rounded.MicOff, L.t("mic"), active = m.micOn.value, width = each) { m.toggleMic() }
-            CtrlButton(if (m.camOn.value) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff, L.t("camera"), active = m.camOn.value, width = each) { m.toggleCam() }
-            CtrlButton(if (m.sharing.value && m.book.value == null) Icons.Rounded.StopScreenShare else Icons.Rounded.ScreenShare,
-                if (m.sharing.value && m.book.value == null) L.t("stopShare") else L.t("share"), active = true, highlight = m.sharing.value && m.book.value == null, width = each) { onShare() }
-            if (!m.office) CtrlButton(Icons.AutoMirrored.Rounded.Chat, L.t("chat"), active = true, badge = m.unread.value, width = each) {
-                chatOpen = true; m.chatOpen = true; m.unread.value = 0
+            CtrlButton(q, L.t("mic"), if (m.micOn.value) Glass else Color.White, { m.toggleMic() }) { Icon(if (m.micOn.value) Icons.Rounded.Mic else Icons.Rounded.MicOff, null, tint = if (m.micOn.value) Color.White else Color(0xFFC02418), modifier = Modifier.size(q * .48f)) }
+            CtrlButton(q, L.t("camera"), if (m.camOn.value) Glass else Color.White, { m.toggleCam() }) { Icon(if (m.camOn.value) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff, null, tint = if (m.camOn.value) Color.White else Color(0xFFC02418), modifier = Modifier.size(q * .48f)) }
+            CtrlButton(q, if (screenOn) tr("থামান", "Stop") else tr("স্ক্রিন", "Screen"), if (screenOn) Blue else Glass, { onShare() }) { Icon(if (screenOn) Icons.Rounded.StopScreenShare else Icons.Rounded.ScreenShare, if (screenOn) L.t("stopShare") else L.t("share"), tint = Color.White, modifier = Modifier.size(q * .48f)) }
+            val since = m.recSince.value
+            CtrlButton(q, if (m.recSaving.value) tr("সেভ হচ্ছে", "Saving") else if (since != 0L) recClock(since) else tr("রেকর্ড", "Record"), if (since != 0L) Color(0xFFE5383B) else Glass, { if (!m.recSaving.value) onRecord() }, if (since != 0L) Color(0xFFFFC0B7) else Color(0xFFE8EFFF)) {
+                if (since != 0L) Box(Modifier.size(q * .34f).clip(RoundedCornerShape(4.dp)).background(Color.White))
+                else Box(Modifier.size(q * .66f).clip(CircleShape).background(Color.White).padding(2.dp).clip(CircleShape).background(Color(0xFF22407F)).padding(2.5.dp).clip(CircleShape).background(Color(0xFFF04438)))
             }
-            CtrlButton(Icons.Rounded.MoreHoriz, L.t("more"), active = true, highlight = moreOpen, width = each) { moreOpen = !moreOpen }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    Modifier.size(width = 60.dp, height = 48.dp).clip(RoundedCornerShape(24.dp)).background(LiveRed).clickable { confirmEnd = true },
-                    contentAlignment = Alignment.Center
-                ) { Icon(Icons.Rounded.CallEnd, L.t("leave"), tint = Color.White) }
-                Spacer(Modifier.height(4.dp))
-                Text(m.endLabel(), color = Color(0xCCFFFFFF), fontSize = 10.sp, maxLines = 1)
+            Box {
+                CtrlButton(q, L.t("more"), if (moreOpen) Blue else Glass, { moreOpen = !moreOpen }) { Icon(Icons.Rounded.MoreVert, null, tint = Color.White, modifier = Modifier.size(q * .52f)) }
+                if (m.unread.value > 0 && !moreOpen) Box(Modifier.align(Alignment.TopEnd).size(14.dp).clip(CircleShape).background(Color(0xFF14275C)).padding(2.dp).clip(CircleShape).background(Amber))
             }
+            CtrlButton(q, m.endLabel(), LiveRed, { confirmEnd = true }, wide = 1.36f) { Icon(Icons.Rounded.CallEnd, null, tint = Color.White, modifier = Modifier.size(q * .58f)) }
         }
     }
 
@@ -552,30 +576,43 @@ fun PillAction(icon: ImageVector, label: String, on: Boolean = false, onClick: (
     }
 }
 
+private val Glass = Color(0x24FFFFFF)
+private val Amber = Color(0xFFFFB020)
+
 @Composable
-fun CtrlButton(icon: ImageVector, label: String, active: Boolean, highlight: Boolean = false, badge: Int = 0, width: Dp = 56.dp, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(width)) {
-        Box {
-            Box(
-                Modifier.size(minOf(48.dp, width - 2.dp)).clip(CircleShape)
-                    .background(if (highlight) Blue else if (active) Navy3 else Mist)
-                    .clickable(onClick = onClick),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, label, tint = if (highlight || active) Color.White else Ink, modifier = Modifier.size(22.dp))
-            }
-            if (badge > 0) {
-                Box(
-                    Modifier.align(Alignment.TopEnd).size(18.dp).clip(CircleShape).background(LiveRed),
-                    contentAlignment = Alignment.Center
-                ) { Text(if (badge > 9) "9+" else "$badge", color = Color.White, fontSize = 10.sp) }
-            }
-        }
+fun CtrlButton(size: Dp, label: String, back: Color, onClick: () -> Unit, text: Color = Color(0xFFE8EFFF), wide: Float = 1f, face: @Composable () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(size * (wide + .16f)).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onClick)) {
+        Box(Modifier.size(width = size * wide, height = size).clip(CircleShape).background(back), contentAlignment = Alignment.Center) { face() }
         Spacer(Modifier.height(4.dp))
-        Text(label, color = Color(0xCCFFFFFF), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, color = text, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
+/** How long the recording has run. */
+@Composable
+private fun recClock(since: Long): String {
+    var now by remember(since) { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
+    LaunchedEffect(since) { while (true) { now = android.os.SystemClock.elapsedRealtime(); delay(500) } }
+    val n = ((now - since) / 1000).coerceAtLeast(0)
+    return "%02d:%02d".format(n / 60, n % 60)
+}
+
+@Composable
+private fun MenuRow(icon: ImageVector, title: String, sub: String, onClick: () -> Unit, end: @Composable () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Navy3).clickable(onClick = onClick).heightIn(min = 50.dp).padding(horizontal = 12.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            if (sub.isNotEmpty()) Text(sub, color = Color(0xB8FFFFFF), fontSize = 12.sp)
+        }
+        Spacer(Modifier.width(8.dp))
+        end()
+    }
+}
 
 /** Plays the "ringing" tone for the caller while waiting for an answer. */
 @Composable

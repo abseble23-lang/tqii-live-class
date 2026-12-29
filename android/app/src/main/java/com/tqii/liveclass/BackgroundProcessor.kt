@@ -35,6 +35,8 @@ val BG_OPTIONS = listOf(
  */
 class BackgroundProcessor(private val ctx: Context) : VideoProcessor {
     @Volatile var option: BgOption = BG_OPTIONS[0]
+    /** soft light on the camera, before anything else is done with the picture */
+    @Volatile var light: FaceLight? = null
     @Volatile private var sink: VideoSink? = null
     @Volatile private var busy = false
     private val executor = Executors.newSingleThreadExecutor()
@@ -51,6 +53,11 @@ class BackgroundProcessor(private val ctx: Context) : VideoProcessor {
     override fun onCapturerStopped() {}
 
     override fun onFrameCaptured(frame: VideoFrame) {
+        val lit = light?.light(frame)
+        if (lit == null) dress(frame) else try { dress(lit) } finally { lit.release() }
+    }
+
+    private fun dress(frame: VideoFrame) {
         val opt = option
         if (opt.resId == null) { sink?.onFrame(frame); return }
         if (busy) return // drop frame while the previous one is still processing

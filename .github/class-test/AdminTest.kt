@@ -25,7 +25,14 @@ class AdminTest {
     private fun until(what: String, ms: Long, ok: () -> Boolean) { val t = System.currentTimeMillis(); while (!ok()) { if (System.currentTimeMillis() - t > ms) { shot("fail-admin"); throw AssertionError("not in $ms ms: $what") }; Thread.sleep(100) } }
     private fun shot(n: String) { Thread.sleep(700); ins.uiAutomation.takeScreenshot()?.let { val b = it.copy(Bitmap.Config.ARGB_8888, false); File(ctx.filesDir, "shots").mkdirs(); File(ctx.filesDir, "shots/$n.jpg").outputStream().use { o -> Bitmap.createScaledBitmap(b, 540, b.height * 540 / b.width, true).compress(Bitmap.CompressFormat.JPEG, 82, o) } } }
     private fun sh(c: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(ins.uiAutomation.executeShellCommand(c)).bufferedReader().readText()
-    private fun tap(t: String) { until("text $t", 15000) { find(t) != null }; val r = Rect(); find(t)!!.getBoundsInScreen(r); sh("input tap ${r.centerX()} ${r.centerY()}"); Thread.sleep(800) }
+    /** A small screen shows only a part of a page: move it until the words are well inside. */
+    private fun seek(t: String): Boolean {
+        val m = ctx.resources.displayMetrics; val w = m.widthPixels / 2; val h = m.heightPixels; val r = Rect()
+        fun seen() = find(t)?.let { it.getBoundsInScreen(r); r.height() > 4 && r.bottom < h * 0.97 && r.top > h * 0.14 } == true
+        for (up in listOf(true, false)) for (n in 0..6) { if (seen()) return true; sh(if (up) "input swipe $w ${h * 7 / 10} $w ${h * 4 / 10} 500" else "input swipe $w ${h * 4 / 10} $w ${h * 7 / 10} 500"); Thread.sleep(700) }
+        return find(t) != null
+    }
+    private fun tap(t: String) { until("text $t", 25000) { find(t) != null || seek(t) }; seek(t); val r = Rect(); find(t)!!.getBoundsInScreen(r); sh("input tap ${r.centerX()} ${r.centerY()}"); Thread.sleep(800) }
 
     private val sent = java.util.Collections.synchronizedList(ArrayList<Pair<String, JSONObject>>())
     private fun o(vararg p: Pair<String, Any?>) = JSONObject().apply { p.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) } }
@@ -63,25 +70,27 @@ class AdminTest {
                 "groupEdit" -> key(p) { GroupEdit(d, p.id, p.sub, nav) }
                 "access" -> AccessPage(nav); "accessEdit" -> AccessEdit(p.id, nav)
                 "watch" -> { LaunchedEffect(Unit) { watch = Site.watchList() }; Page("ক্লাস") { watchPart(watch, nav.watch) } }
+                "member" -> GroupChat("g2", "ছোটদের গ্রুপ", 0) {}
                 else -> Page("ফিরে এসেছে") {} } } } }
             // groups
             until("list", 20000) { find("ছোটদের গ্রুপ") != null }; assertNotNull(find("যত খুশি খুলতে পারবেন")); shot("60-groups")
             tap("নতুন গ্রুপ খুলুন"); until("form", 9000) { find("কাদের জন্য?") != null }; shot("61-new"); tap("ছোটদের"); shot("62-children")
-            tap("শুধু ছেলে"); tap("নিজে বেছে নেব"); until("boys", 5000) { find("হামজা") != null }; assertNull("a girl in a boys' group", find("মারইয়াম")); shot("63-choose")
-            tap("হামজা"); val r = Rect(); find("গ্রুপের নাম")!!.getBoundsInScreen(r); ins.runOnMainSync { d.talk = d.talk }
+            tap("শুধু ছেলে"); tap("নিজে বেছে নেব"); until("boys", 25000) { seek("হামজা") }; assertNull("a girl in a boys' group", find("মারইয়াম")); shot("63-choose")
+            tap("হামজা")
             tap("যেমন: ছোটদের গ্রুপ"); sh("input text Noor"); Thread.sleep(600); sh("input keyevent 111"); Thread.sleep(900); shot("64-named")
-            for (n in 0..3) { if (find("গ্রুপ খুলুন") != null) break; sh("input swipe 500 1300 500 600 300"); Thread.sleep(800) }
             tap("গ্রুপ খুলুন"); until("saved", 9000) { find("ফিরে এসেছে") != null }
             last("group_save_for")!!.let { assertEquals("children", it.getString("p_audience")); assertEquals("male", it.getString("p_gender")); assertEquals("[\"k3\"]", it.getJSONArray("p_members").toString()); assertTrue(it.isNull("p_id")); assertFalse(it.getBoolean("p_everyone")); assertEquals("Noor", it.getString("p_name")) }
-            page = Go("groupEdit", "g1"); until("old group", 9000) { find("উস্তায ও শিক্ষিকা একসাথে") != null }; shot("65-old"); assertNull(find("কাদের জন্য?"))
+            page = Go("groupEdit", "g1"); until("old group", 25000) { seek("উস্তায ও শিক্ষিকা একসাথে") }; shot("65-old"); assertNull(find("কাদের জন্য?"))
             // permission
             page = Go("access"); until("people", 9000) { find("সব ক্লাসে ঢুকতে পারবেন") != null }; assertNotNull(find("১টি ক্লাসে ঢুকতে পারবেন")); shot("66-access")
-            page = Go("accessEdit", "p1"); until("names", 9000) { find("হামজা") != null }; assertNull("own student", find("আব্দুল্লাহ")); shot("67-edit")
+            page = Go("accessEdit", "p1"); until("names", 25000) { seek("হামজা") }; assertNull("own student", find("আব্দুল্লাহ")); shot("67-edit")
             tap("হামজা"); shot("68-picked"); tap("মারইয়াম"); tap("৩টি ক্লাসের অনুমতি দিন"); until("back", 9000) { find("ফিরে এসেছে") != null }
             last("live_access_save")!!.let { assertEquals("[\"s1\",\"s3\",\"s2\"]", it.getJSONArray("p_students").toString()); assertFalse(it.getBoolean("p_every")) }
-            page = Go("accessEdit", "p2"); until("all", 9000) { find("সব ক্লাসের অনুমতি দিন") != null }; assertNull(find("ইউসুফ")); shot("69-all")
+            page = Go("accessEdit", "p2"); until("all", 25000) { seek("সব ক্লাসের অনুমতি দিন") }; assertNull(find("ইউসুফ")); shot("69-all")
             // the classes one may look into
             page = Go("watch"); until("watch", 9000) { find("ক্লাস চলছে") != null }; shot("70-watch"); tap("ঢুকুন"); assertEquals("c9", joined); assertEquals(L.t("saved"), said)
+            // a member is never told how many people are in a group
+            page = Go("member"); until("member", 9000) { find("ছোটদের গ্রুপ") != null }; shot("71-member"); assertNotNull(find("TQII অফিস")); assertNull(find("জন"))
         }
     }
 }

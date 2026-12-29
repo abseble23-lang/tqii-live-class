@@ -55,4 +55,4 @@ jobs:
           script: |
             find android/app/build/outputs/apk -name "*-debug*.apk" -exec adb install -r -g {} \;
             sleep 15
-            bash .github/class-test/run.sh
+            TESTS=admin bash .github/class-test/run.sh

@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.test.core.app.ActivityScenario
@@ -44,7 +45,7 @@ go()</script></body></html>"""
         web(); val st = PanelState()
         ActivityScenario.launch(ComponentActivity::class.java).use { a ->
             a.onActivity { act -> androidx.core.view.WindowCompat.setDecorFitsSystemWindows(act.window, false); act.window.statusBarColor = 0; act.window.navigationBarColor = 0; act.setContent { AppTheme {
-                val items = listOf("live" to Icons.Rounded.Sensors, "talk" to Icons.Rounded.Groups, "manage" to Icons.Rounded.Dashboard, "calls" to Icons.Rounded.History, "more" to Icons.Rounded.Settings).map { (k, i) -> NavItem(k, if (k == "manage") L.t("manage") else k, i) }
+                val items = listOf("live" to Icons.Rounded.Sensors, "talk" to Icons.AutoMirrored.Rounded.Chat, "manage" to Icons.Rounded.Dashboard, "calls" to Icons.Rounded.History, "more" to Icons.Rounded.Settings).map { (k, i) -> NavItem(k, when (k) { "live" -> L.t("liveClasses"); "talk" -> tr("মেসেজ", "Messages"); "manage" -> L.t("manage"); "calls" -> L.t("calls"); else -> L.t("settings") }, i) }
                 Shell(null, "manage", items, 2, {}, {}, "live", bar = !st.full, pageContent = {}) { AdminPanelTab(st, "প্রধান অ্যাডমিন") {} }
             } } }
             var t = ""; val from = System.currentTimeMillis()
@@ -62,7 +63,8 @@ go()</script></body></html>"""
             var s = 7L; for (x in b) s = (s * 31 + (x.toInt() and 255)) and 0xffffffffL
             assertEquals(p[2], "${b.size}:$s")
             val i = rows(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "chobi%"); android.util.Log.i("ClassTest", "image $i"); assertEquals(70000L, i[0].second)
-            assertTrue(rows(MediaStore.Files.getContentUri("external"), "kagoj%").isNotEmpty())
+            if (android.os.Build.VERSION.SDK_INT >= 29) assertTrue(rows(MediaStore.Files.getContentUri("external"), "kagoj%").isNotEmpty())
+            else { val f = java.io.File(android.os.Environment.getExternalStoragePublicDirectory("Download"), "TQII/kagoj.pdf"); android.util.Log.i("ClassTest", "pdf ${f.path} ${f.length()}"); assertEquals(500L, f.length()) }
         }
     }
 }

@@ -216,7 +216,7 @@ class ClassTest {
     @Test fun home() {
         login(); windows(); web(); File(ctx.cacheDir, "books").deleteRecursively()
         val c = Contact("t", "উস্তায (নমুনা)", "u2", "s", "আব্দুল্লাহ (নমুনা)", "u1", null, emptyList(), null, "active")
-        var page by mutableStateOf("home"); val nav = Nav({ page = it.kind }, { page = "home" }, {}, {}, {}, {}, {})
+        var page by mutableStateOf("home"); val nav = Nav({ page = it.kind }, { page = "home" }, {}, {}, {}, {}, { _, _ -> }, {})
         ActivityScenario.launch(ComponentActivity::class.java).use { a ->
             a.onActivity { it.setContent { AppTheme { when (page) { "home" -> androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.padding(16.dp)) { MyBookCard(nav) }; "chat" -> ChatScreen(c) { page = "home" }; else -> BookReader(c) { page = "home" } } } } }
             until("asked", 20000) { find("আমপারা") != null }; Thread.sleep(1500); shot("31-choose"); tap("কায়দা"); tap("ঠিক আছে"); until("card", 10000) { find("আমার বই") != null }; Thread.sleep(1500); shot("32-card"); assertEquals(1, kept("choose").size)

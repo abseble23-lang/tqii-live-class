@@ -36,6 +36,9 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           sed -i 's/listOf("arm64-v8a", "armeabi-v7a")/listOf("x86_64")/; s/^        minSdk = 26/        minSdk = 26\n        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"/' android/app/build.gradle.kts
           echo 'dependencies { androidTestImplementation("androidx.test:runner:1.6.2"); androidTestImplementation("androidx.test:core:1.6.1"); androidTestImplementation("androidx.test.ext:junit:1.2.1"); debugImplementation("androidx.compose.ui:ui-test-manifest") }' >> android/app/build.gradle.kts
+          # the test talks to nobody: no request may reach the real server
+          sed -i 's#https://zbyzvzutudyxhecuytzo.supabase.co#http://10.0.2.2:8099#' android/app/src/main/java/com/tqii/liveclass/App.kt
+          sed -i 's#const val HOME = "https://talimulquraninstitute.com"#const val HOME = "http://10.0.2.2:8099"#' android/app/src/main/java/com/tqii/liveclass/Site.kt
           mkdir -p android/app/src/androidTest/java/com/tqii/liveclass && cp .github/class-test/ClassTest.kt android/app/src/androidTest/java/com/tqii/liveclass/ && mkdir -p android/app/src/androidTest/assets && cp .github/class-test/*.jpg android/app/src/androidTest/assets/
       - name: Build
         working-directory: android

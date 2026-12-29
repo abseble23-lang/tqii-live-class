@@ -11,6 +11,16 @@ import android.view.Surface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
+import kotlin.math.roundToInt
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -71,18 +81,24 @@ data class BookAt(val key: String, val page: Int, val title: String) {
 /** The books of the TQII book store. A new file in the store is a new "v", so nobody needs an app update for it. */
 object Books {
     private const val KEEP = 4
-    suspend fun list(): List<Book> = Site.panel("books").rows("books").map {
+    fun of(it: JSONObject): Book {
         val c = it.optString("cover")
-        Book(it.optString("key"), it.optString("title"), if (c.startsWith("/")) Site.HOME + c else c, it.optString("v"))
+        return Book(it.optString("key"), it.optString("title"), if (c.startsWith("/")) Site.HOME + c else c, it.optString("v"))
+    }
+    /** The books, and on which page this class's student stopped in each of them. */
+    class Shelf(val books: List<Book>, val pages: Map<String, Int>, val last: String?)
+    suspend fun list(call: String): Shelf {
+        val o = Site.panel("books", if (call.isEmpty()) "" else "?call=$call"); val p = o.sub("pages")
+        return Shelf(o.rows("books").map(::of), p.keys().asSequence().associateWith { p.optInt(it) }, o.str("last"))
     }
 
-    /** The book's file: from this phone when it was opened before, otherwise from the book store. */
-    suspend fun file(ctx: Context, b: Book, call: String, progress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
+    /** The book's file: from this phone when it was opened before, otherwise from the book store. [call]: the running class; null: the student's own book at home. */
+    suspend fun file(ctx: Context, b: Book, call: String?, progress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
         val dir = File(ctx.cacheDir, "books").apply { mkdirs() }
         val f = File(dir, b.v.filter { it.isLetterOrDigit() } + ".pdf")
         if (f.exists()) { f.setLastModified(System.currentTimeMillis()); return@withContext f }
         val part = File(dir, f.name + ".part")
-        Api.http.newCall(Request.Builder().url(Site.bookUrl(b.key, call)).build()).execute().use { r ->
+        Api.http.newCall(Request.Builder().url(if (call == null) Site.homeBookUrl(b.key) else Site.bookUrl(b.key, call)).build()).execute().use { r ->
             val body = r.body
             if (!r.isSuccessful || body == null) throw ApiException(r.code, "book")
             val total = body.contentLength(); var got = 0L; var said = 0
@@ -136,22 +152,29 @@ class BookBoard private constructor(val book: Book, private val fd: ParcelFileDe
     var turn by mutableIntStateOf(0); private set
     @Volatile private var dirty = true
     @Volatile var shown: Bitmap? = null; private set
+    /** the same page drawn finer, while it is enlarged */
+    @Volatile private var fine: Bitmap? = null
+    private var fineJob: kotlinx.coroutines.Job? = null
+    var view by mutableStateOf(PageView()); private set
+    private var sent: PageView? = null
+    private var fw = 1f; private var fh = 1f // the room on this screen
     private val ready = LinkedHashMap<Int, Bitmap>()
     @Volatile private var marks: Map<Int, List<List<Pair<Float, Float>>>> = emptyMap()
     @Volatile private var finger: Pair<Float, Float>? = null
     private var fingerAt = 0L
 
+    private suspend fun draw(n: Int, long: Int): Bitmap = withContext(Dispatchers.IO) {
+        pdf.openPage(n - 1).use { p ->
+            val k = long.toFloat() / maxOf(p.width, p.height)
+            val b = Bitmap.createBitmap((p.width * k).toInt() / 2 * 2, (p.height * k).toInt() / 2 * 2, Bitmap.Config.ARGB_8888)
+            b.eraseColor(android.graphics.Color.WHITE)
+            p.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            b
+        }
+    }
     private suspend fun render(n: Int): Bitmap = one.withLock {
         ready[n]?.let { return@withLock it }
-        withContext(Dispatchers.IO) {
-            pdf.openPage(n - 1).use { p ->
-                val k = LONG.toFloat() / maxOf(p.width, p.height)
-                val b = Bitmap.createBitmap((p.width * k).toInt() / 2 * 2, (p.height * k).toInt() / 2 * 2, Bitmap.Config.ARGB_8888)
-                b.eraseColor(android.graphics.Color.WHITE)
-                p.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                b
-            }
-        }.also { ready[n] = it; while (ready.size > 3) ready.remove(ready.keys.first()) }
+        draw(n, LONG).also { ready[n] = it; while (ready.size > 3) ready.remove(ready.keys.first()) }
     }
 
     /** Turn to a page. The page after it is made ready, so the next turn is instant. */
@@ -159,11 +182,58 @@ class BookBoard private constructor(val book: Book, private val fd: ParcelFileDe
         val n = to.coerceIn(1, pages)
         if (n == page) return
         val b = render(n)
-        page = n; shown = b; finger = null; changed()
+        fineJob?.cancel(); fine = null; sent = null
+        page = n; shown = b; finger = null
+        look(view.copy(cy = if (view.k > 1f) 0f else 0.5f)) // enlarged, the next page begins at its top
         if (n < pages) scope.launch { delay(150); if (!closed) try { render(n + 1) } catch (_: Exception) {} }
     }
 
     private fun changed() { dirty = true; turn++ }
+
+    /** The room there is on this screen. */
+    fun fit(w: Float, h: Float) { if (w != fw || h != fh) { fw = maxOf(1f, w); fh = maxOf(1f, h); look(view) } }
+    private fun look(v: PageView) {
+        val b = shown ?: return
+        val was = view.k
+        view = Zoom.hold(v, fw, fh, b.width.toFloat(), b.height.toFloat())
+        if (view.k <= 1.05f) { fineJob?.cancel(); fine = null }
+        else if (fine == null && (fineJob?.isActive != true || view.k != was)) {
+            val n = page
+            fineJob?.cancel()
+            fineJob = scope.launch {
+                delay(200)
+                // twice as fine; a phone without room for such a picture keeps the first one
+                try { val f = one.withLock { if (closed || page != n) return@launch; draw(n, LONG * 2) }; withContext(Dispatchers.Main) { if (!closed && page == n && view.k > 1.05f) { fine = f; changed() } } }
+                catch (_: OutOfMemoryError) {} catch (e: Exception) { e.pass() }
+            }
+        }
+        changed()
+    }
+    /** x and y: a point of this screen that stays where it is. */
+    fun zoom(k: Float, x: Float = fw / 2, y: Float = fh / 2) {
+        val b = shown ?: return; val (px, py) = place(x, y)
+        look(Zoom.at(view, k, px, py, fw, fh, b.width.toFloat(), b.height.toFloat()))
+    }
+    fun move(dx: Float, dy: Float) {
+        val b = shown ?: return; val s = Zoom.scale(view.k, fw, fh, b.width.toFloat(), b.height.toFloat())
+        look(view.copy(cx = view.cx - dx / (b.width * s), cy = view.cy - dy / (b.height * s)))
+    }
+    /** From a point of this screen to a point of the page (0 to 1; outside it when beside the page). */
+    fun place(x: Float, y: Float): Pair<Float, Float> {
+        val b = shown ?: return 0f to 0f; val s = Zoom.scale(view.k, fw, fh, b.width.toFloat(), b.height.toFloat())
+        return view.cx + (x - fw / 2) / (b.width * s) to view.cy + (y - fh / 2) / (b.height * s)
+    }
+    /** A second finger came down: what the first one began was no pointing and no line. */
+    fun undo() {
+        if (pen) marks[page]?.let { marks = marks + (page to it.dropLast(1)) }
+        finger = null; changed()
+    }
+    /** A light picture of this page, to send along with a question. */
+    suspend fun picture(): ByteArray = withContext(Dispatchers.Default) {
+        val b = render(page); val k = minOf(1f, 1100f / b.height)
+        val o = Bitmap.createScaledBitmap(b, (b.width * k).toInt(), (b.height * k).toInt(), true)
+        java.io.ByteArrayOutputStream().also { o.compress(Bitmap.CompressFormat.JPEG, 78, it) }.toByteArray()
+    }
 
     /** Pen: a red line. Without the pen: a blue ring where the finger is. x and y are parts of the page (0..1). */
     fun touch(first: Boolean, x: Float, y: Float) {
@@ -181,9 +251,15 @@ class BookBoard private constructor(val book: Book, private val fd: ParcelFileDe
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x2E2563EB }
     private val soft = Paint(Paint.FILTER_BITMAP_FLAG)
 
-    fun paint(c: Canvas, left: Float, top: Float, w: Float, h: Float, line: Paint = Paint(this.line), ring: Paint = Paint(this.ring)) {
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x732563EB; style = Paint.Style.STROKE }
+
+    /** This screen. */
+    fun paint(c: Canvas) = paint(c, view, fw, fh, if (out != null && view.k > 1.05f) sent else null)
+    private fun paint(c: Canvas, v: PageView, fw: Float, fh: Float, others: PageView?, line: Paint = Paint(this.line), ring: Paint = Paint(this.ring)) {
         val b = shown ?: return
-        c.drawBitmap(b, null, android.graphics.RectF(left, top, left + w, top + h), soft)
+        val s = Zoom.scale(v.k, fw, fh, b.width.toFloat(), b.height.toFloat())
+        val w = b.width * s; val h = b.height * s; val left = fw / 2 - v.cx * w; val top = fh / 2 - v.cy * h
+        c.drawBitmap(fine ?: b, null, android.graphics.RectF(left, top, left + w, top + h), soft)
         line.strokeWidth = w * 0.007f; ring.strokeWidth = w * 0.005f
         for (m in marks[page].orEmpty()) {
             val path = Path()
@@ -191,7 +267,10 @@ class BookBoard private constructor(val book: Book, private val fd: ParcelFileDe
             if (m.size == 1) path.lineTo(left + m[0].first * w + 0.1f, top + m[0].second * h)
             c.drawPath(path, line)
         }
-        finger?.let { (x, y) -> c.drawCircle(left + x * w, top + y * h, w * 0.034f, glow); c.drawCircle(left + x * w, top + y * h, w * 0.034f, ring) }
+        finger?.let { (x, y) -> val r = w * 0.034f / kotlin.math.sqrt(v.k); ring.strokeWidth = r * 0.15f; c.drawCircle(left + x * w, top + y * h, r, glow); c.drawCircle(left + x * w, top + y * h, r, ring) }
+        // what the others see, when this screen shows more than that
+        if (others != null) { val pw = w / others.k; val ph = h / others.k; val x = left + others.cx * w; val y = top + others.cy * h
+            if (pw < fw * 0.92f) c.drawRect(x - pw / 2, y - ph / 2, x + pw / 2, y + ph / 2, Paint(edge).apply { strokeWidth = maxOf(2f, fw * 0.003f); pathEffect = android.graphics.DashPathEffect(floatArrayOf(fw * 0.02f, fw * 0.014f), 0f) }) }
     }
 
     /** A still page keeps going out, so someone who joins late sees it too. */
@@ -214,13 +293,15 @@ class BookBoard private constructor(val book: Book, private val fd: ParcelFileDe
             if (size != b.width to b.height) { size = b.width to b.height; out.setTextureSize(b.width, b.height) }
             val s = surface ?: Surface(out.surfaceTexture).also { surface = it }
             val c = s.lockCanvas(null)
-            try { paint(c, 0f, 0f, c.width.toFloat(), c.height.toFloat()) } finally { s.unlockCanvasAndPost(c) }
+            val v = Zoom.follow(view, sent, finger).also { sent = it }
+            c.drawColor(android.graphics.Color.WHITE)
+            try { paint(c, v, c.width.toFloat(), c.height.toFloat(), null) } finally { s.unlockCanvasAndPost(c) }
         } catch (e: Exception) { android.util.Log.w("Book", "frame", e) }
     }
 
     fun close() {
         synchronized(lock) { if (closed) return; closed = true; surface?.release(); surface = null }
-        scope.cancel()
+        scope.cancel(); fine = null
         CoroutineScope(Dispatchers.IO).launch { one.withLock { ready.clear(); try { pdf.close() } catch (_: Exception) {}; try { fd.close() } catch (_: Exception) {} } }
     }
 }
@@ -230,30 +311,60 @@ private val Eraser: ImageVector by lazy {
         .addPath(addPathNodes("M9 20h11M5 14l8-9 6 5-8 9H9z"), stroke = SolidColor(Color.White), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round).build()
 }
 
-/** The open book on the phone of the person who shows it: the page, and the buttons under it. */
+/** One finger is given on (true: just came down); two fingers move the page and make it larger or smaller. */
+internal suspend fun androidx.compose.ui.input.pointer.PointerInputScope.pageTouch(b: BookBoard, one: (first: Boolean, x: Float, y: Float) -> Unit, lift: (dx: Float, dy: Float) -> Unit = { _, _ -> }) = awaitEachGesture {
+    val d = awaitFirstDown(); d.consume(); one(true, d.position.x, d.position.y)
+    var two = false; var at = d.position
+    while (true) {
+        val e = awaitPointerEvent(); val on = e.changes.filter { it.pressed }
+        if (on.isEmpty()) break
+        if (on.size >= 2) {
+            if (!two) { two = true; b.undo() }
+            val c = e.calculateCentroid(); val pan = e.calculatePan(); val z = e.calculateZoom()
+            if (c.isSpecified) { b.move(pan.x, pan.y); if (z != 1f) b.zoom(b.view.k * z, c.x, c.y) }
+        } else if (!two) on.firstOrNull { it.id == d.id }?.let { if (it.positionChanged()) { at = it.position; one(false, at.x, at.y) } }
+        e.changes.forEach { it.consume() }
+    }
+    if (!two) lift(at.x - d.position.x, at.y - d.position.y)
+}
+
+/** The page itself. */
 @Composable
-fun BookStage(b: BookBoard, modifier: Modifier) {
+internal fun BookPage(b: BookBoard, modifier: Modifier) = androidx.compose.foundation.Canvas(modifier.clipToBounds().onSizeChanged { b.fit(it.width.toFloat(), it.height.toFloat()) }) {
+    b.turn // draw again after every change
+    drawIntoCanvas { b.paint(it.nativeCanvas) }
+}
+
+/** The − % + buttons. */
+@Composable
+fun ZoomButtons(b: BookBoard) = Row(Modifier.height(44.dp).clip(RoundedCornerShape(13.dp)).background(Navy3), verticalAlignment = Alignment.CenterVertically) {
+    val k = b.view.k
+    @Composable fun one(up: Boolean, on: Boolean, label: String) = Box(Modifier.size(42.dp, 44.dp).clickable(enabled = on) { b.zoom(Zoom.step(k, up)) }, Alignment.Center) {
+        Icon(if (up) Icons.Rounded.Add else Icons.Rounded.Remove, label, tint = if (on) Color.White else Color(0x66FFFFFF), modifier = Modifier.size(21.dp))
+    }
+    one(false, k > 1f, tr("ছোট করুন", "Smaller"))
+    Text("${num((k * 100).roundToInt())}%", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(50.dp))
+    one(true, k < Zoom.MOST, tr("বড় করুন", "Larger"))
+}
+
+/** The open book on the phone of the person who shows it: the page, and the buttons under it. [back]: it opened where the last class stopped. */
+@Composable
+fun BookStage(b: BookBoard, modifier: Modifier, back: Int = 0) {
     val scope = rememberCoroutineScope()
     var jump by remember { mutableStateOf<String?>(null) }
     fun go(n: Int) { scope.launch { try { b.go(n) } catch (e: Exception) { e.pass() } } }
     Column(modifier.clip(RoundedCornerShape(16.dp)).background(Color.White)) {
-        androidx.compose.foundation.Canvas(
-            Modifier.weight(1f).fillMaxWidth().pointerInput(b) {
-                fun place(x: Float, y: Float): Pair<Float, Float> { val (l, t, w, h) = fit(b, size.width.toFloat(), size.height.toFloat()); return (x - l) / w to (y - t) / h }
-                awaitEachGesture {
-                    val d = awaitFirstDown(); d.consume()
-                    place(d.position.x, d.position.y).let { b.touch(true, it.first, it.second) }
-                    while (true) {
-                        val e = awaitPointerEvent().changes.firstOrNull { it.id == d.id } ?: break
-                        if (!e.pressed) break
-                        e.consume(); place(e.position.x, e.position.y).let { b.touch(false, it.first, it.second) }
-                    }
-                }
+        BookPage(b, Modifier.weight(1f).fillMaxWidth().pointerInput(b) { pageTouch(b, { first, x, y -> b.place(x, y).let { b.touch(first, it.first, it.second) } }) })
+        Row(Modifier.fillMaxWidth().background(Navy).padding(start = 6.dp, end = 6.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            BoxWithConstraints(Modifier.weight(1f).padding(end = 6.dp)) {
+                val wide = maxWidth
+                if (back > 1 && b.page == back) Row(Modifier.clip(CircleShape).background(Navy3).padding(start = if (wide > 165.dp) 12.dp else 4.dp, end = 4.dp, top = 3.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+// on a narrow phone the words get shorter, never cut off
+                    if (wide > 165.dp) { Text(if (wide > 225.dp) tr("গত ক্লাসের পৃষ্ঠা", "Last class") else tr("গত ক্লাস", "Last class"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false); Spacer(Modifier.width(7.dp)) }
+                    Text(tr("প্রথম পৃষ্ঠা", "First page"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.clip(CircleShape).background(Blue).clickable { go(1) }.padding(horizontal = 11.dp, vertical = 8.dp))
+                } else if (b.view.k > 1f) Text(tr("দুই আঙুলে টেনে সরান", "Move with two fingers"), color = Color(0xFFCFDCFB), fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, modifier = Modifier.padding(start = 6.dp))
             }
-        ) {
-            b.turn // draw again after every change
-            val (l, t, w, h) = fit(b, size.width, size.height)
-            drawIntoCanvas { b.paint(it.nativeCanvas, l, t, w, h) }
+            ZoomButtons(b)
         }
         Row(Modifier.fillMaxWidth().background(Navy).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             val part = Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(13.dp))
@@ -275,34 +386,16 @@ fun BookStage(b: BookBoard, modifier: Modifier) {
             Box(small.background(Navy3).clickable { b.wipe() }, Alignment.Center) { Icon(Eraser, tr("দাগ মুছুন", "Clear marks"), tint = Color.White, modifier = Modifier.size(21.dp)) }
         }
     }
-    jump?.let { v ->
-        fun done() { val n = v.toIntOrNull(); jump = null; if (n != null) go(n) }
-        AlertDialog(
-            onDismissRequest = { jump = null }, containerColor = Color.White,
-            title = { Text(tr("কোন পৃষ্ঠায় যাবেন?", "Go to which page?"), fontFamily = Head, fontSize = 20.sp) },
-            text = {
-                OutlinedTextField(v, { t -> jump = t.map { if (it in '০'..'৯') '0' + (it - '০') else it }.filter { it in '0'..'9' }.joinToString("").take(4) }, singleLine = true,
-                    placeholder = { Text("${num(1)} – ${num(b.pages)}") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-            },
-            confirmButton = { TextButton(onClick = { done() }) { Text(tr("যান", "Go")) } },
-            dismissButton = { TextButton(onClick = { jump = null }) { Text(tr("বাতিল", "Cancel")) } }
-        )
-    }
-}
-
-private fun fit(b: BookBoard, w: Float, h: Float): List<Float> {
-    val s = b.shown ?: return listOf(0f, 0f, maxOf(1f, w), maxOf(1f, h))
-    val k = minOf(w / s.width, h / s.height).coerceAtLeast(0.001f)
-    return listOf((w - s.width * k) / 2, (h - s.height * k) / 2, s.width * k, s.height * k)
+    jump?.let { v -> JumpDialog(v, b.pages, { jump = it }) { n -> jump = null; if (n != null) go(n) } }
 }
 
 /** The list of books. [at] is the page open right now on the other side, or where this student stopped last time. */
 @Composable
-fun BookShelf(at: BookAt?, now: Boolean, busy: Pair<String, Int>?, failed: Boolean, onOpen: (Book, Int) -> Unit, onClose: () -> Unit) {
-    var books by remember { mutableStateOf<List<Book>?>(null) }
+fun BookShelf(call: String, at: BookAt?, now: Boolean, busy: Pair<String, Int>?, failed: Boolean, onOpen: (Book, Int) -> Unit, onClose: () -> Unit) {
+    var shelf by remember { mutableStateOf<Books.Shelf?>(null) }
     var bad by remember { mutableStateOf(false) }
     var again by remember { mutableIntStateOf(0) }
-    LaunchedEffect(again) { bad = false; try { books = Books.list() } catch (e: Exception) { e.pass(); bad = true } }
+    LaunchedEffect(again) { bad = false; try { shelf = Books.list(call) } catch (e: Exception) { e.pass(); bad = true } }
     fun state(b: Book) = busy?.takeIf { it.first == b.key }?.let { if (it.second > 0) "${num(it.second)}%" else tr("খুলছে…", "Opening…") }
     Box(Modifier.fillMaxSize().background(Color(0x99060A1C)).clickable(onClick = onClose)) {
         Column(
@@ -314,7 +407,9 @@ fun BookShelf(at: BookAt?, now: Boolean, busy: Pair<String, Int>?, failed: Boole
                 IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, L.t("close"), tint = Ink) }
             }
             if (failed) Note(tr("বই খোলা যায়নি। ইন্টারনেট দেখে আবার চাপুন।", "The book did not open. Check the internet and tap again."), true)
-            val list = books
+            val list = shelf?.books
+            // what stands on the server counts for every device; what this phone remembers is for when the server has nothing yet
+            fun pageOf(b: Book) = if (now && at?.key == b.key) at.page else shelf?.pages?.get(b.key) ?: at?.takeIf { it.key == b.key }?.page ?: 0
             when {
                 bad -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                     Note(tr("বইয়ের তালিকা আসেনি।", "The list of books did not load."), true)
@@ -323,22 +418,24 @@ fun BookShelf(at: BookAt?, now: Boolean, busy: Pair<String, Int>?, failed: Boole
                 list == null -> Note(tr("বই আসছে…", "Loading books…"), false)
                 list.isEmpty() -> Note(tr("বুক স্টোরে এখনো কোনো বই নেই।", "No books in the book store yet."), false)
                 else -> {
-                    list.firstOrNull { it.key == at?.key }?.let { b ->
-                        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(18.dp)).background(Color.White).clickable(enabled = busy == null) { onOpen(b, at!!.page) }.padding(10.dp),
+                    list.firstOrNull { it.key == (if (now) at?.key else shelf?.last ?: at?.key) }?.let { b ->
+                        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(18.dp)).background(Color.White).clickable(enabled = busy == null) { onOpen(b, maxOf(1, pageOf(b))) }.padding(10.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             AsyncImage(b.cover, null, contentScale = ContentScale.Crop, modifier = Modifier.size(40.dp, 56.dp).clip(RoundedCornerShape(6.dp)).background(Navy3))
                             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                                 Text(b.title, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text((if (now) tr("এখন", "Now") else tr("গত ক্লাসে", "Last class")) + tr(" পৃষ্ঠা ", ", page ") + num(at!!.page), color = Muted, fontSize = 13.sp)
+                                Text((if (now) tr("এখন", "Now") else tr("গত ক্লাসে", "Last class")) + tr(" পৃষ্ঠা ", ", page ") + num(maxOf(1, pageOf(b))), color = Muted, fontSize = 13.sp)
                             }
                             Text(state(b) ?: tr("খুলুন", "Open"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.clip(CircleShape).background(BlueDeep).padding(horizontal = 18.dp, vertical = 9.dp))
                         }
                     }
                     LazyVerticalGrid(GridCells.Fixed(if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600) 3 else 6), Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
                         items(list, key = { it.key }) { b ->
-                            Column(Modifier.clickable(enabled = busy == null) { onOpen(b, 1) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                            Column(Modifier.clickable(enabled = busy == null) { onOpen(b, maxOf(1, pageOf(b))) }, horizontalAlignment = Alignment.CenterHorizontally) {
                                 Box(Modifier.fillMaxWidth().aspectRatio(5f / 7f).clip(RoundedCornerShape(12.dp)).background(Navy3), Alignment.Center) {
                                     AsyncImage(b.cover, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                    if (pageOf(b) > 1) Text(tr("পৃষ্ঠা ", "Page ") + num(pageOf(b)), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1,
+                                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xE00D1B3E)).padding(vertical = 4.dp))
                                     state(b)?.let { Box(Modifier.fillMaxSize().background(Color(0xB80D1B3E)), Alignment.Center) { Text(it, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp) } }
                                 }
                                 Text(b.title, color = Ink, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))

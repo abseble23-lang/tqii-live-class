@@ -106,6 +106,8 @@ private fun StudentHome(d: LiveData, nav: Nav, busy: String?) {
                 }
             } else if (!d.loading) AppCard { Text(tr("এখনো শিক্ষক দেওয়া হয়নি।", "No teacher yet."), color = Muted) }
 
+            MyBookCard(nav)
+
             if (p != null && p.optJSONObject("amal") == null) Row(Modifier.fillMaxWidth().tap { nav.tab("amal") }.gloss(ToneGreen, 20.dp).padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.VolunteerActivism, null, tint = Color.White, modifier = Modifier.size(32.dp)); Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {

@@ -96,9 +96,9 @@ private fun stamp(ms: Long): String {
 @Composable
 fun TalkScreen(
     title: String, subtitle: String?, onBack: () -> Unit, signal: Any?, load: suspend () -> List<ChatMsg>,
-    names: Map<String, String> = emptyMap(), sendText: (suspend (String) -> Unit)? = null, sendFile: (suspend (PickedFile) -> Unit)? = null,
+    names: Map<String, String> = emptyMap(), sendText: (suspend (String) -> Unit)? = null, sendFile: (suspend (PickedFile) -> Unit)? = null, voice: Boolean = false,
     lead: @Composable () -> Unit = { InitialAvatar(title, 40.dp) }, actions: @Composable RowScope.() -> Unit = {},
-    hint: String? = null, readOnlyNote: String? = null, onDelete: (suspend (ChatMsg) -> Unit)? = null, above: (@Composable ColumnScope.() -> Unit)? = null
+    hint: String? = null, hintFor: ((List<ChatMsg>) -> Boolean)? = null, readOnlyNote: String? = null, onDelete: (suspend (ChatMsg) -> Unit)? = null, above: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -126,11 +126,15 @@ fun TalkScreen(
     Column(Modifier.fillMaxSize().background(Mist)) {
         BrandHeader(title, subtitle, onBack = onBack, lead = lead, actions = actions)
         if (err.isNotEmpty()) Note(err, Tone.BAD, Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
-        else if (hint != null) Note(hint, Tone.WAIT, Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+        else if (hint != null && hintFor?.invoke(messages.orEmpty()) != false) Note(hint, Tone.WAIT, Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
         ChatPanel(
             messages, names, dark = false, modifier = Modifier.weight(1f).imePadding().navigationBarsPadding(),
             readOnly = sendText == null, uploading = busy, onAttach = if (sendFile == null) null else ({ picker.launch(it) }),
-            onLong = if (onDelete == null) null else ({ asking = it }), above = above
+            onLong = if (onDelete == null) null else ({ asking = it }), above = above, onError = { err = it },
+            onVoice = if (!voice || sendFile == null) null else ({ b ->
+                busy = true; err = ""
+                scope.launch { try { sendFile(PickedFile("voice.m4a", Voice.MIME, b)); reload() } catch (e: Exception) { e.pass(); err = L.t("netError") }; busy = false }
+            })
         ) { text ->
             messages = messages.orEmpty() + ChatMsg(-System.nanoTime(), "", "", Api.userId ?: "", text, null, null, null, 0, System.currentTimeMillis())
             scope.launch { try { sendText?.invoke(text) } catch (_: Exception) {}; reload() }
@@ -170,7 +174,9 @@ fun ChatScreen(c: Contact, onBack: () -> Unit) {
     TalkScreen(
         title = if (me?.studentId == c.studentId) c.teacherName else c.studentName,
         subtitle = if (mineOnly) L.t("chat") else c.teacherName, onBack = onBack, signal = tick,
-        load = { Api.messages(c.teacherId, c.studentId) },
+        load = { Api.messages(c.teacherId, c.studentId) }, voice = true,
+        // the answer to a question asked from the book is homework, whatever the hour
+        hintFor = { l -> me?.teacherId != c.teacherId || !Voice.asked(l) },
         names = buildMap { c.teacherProfile?.let { put(it, c.teacherName) }; c.studentProfile?.let { put(it, c.studentName) } },
         sendText = { Api.sendMessage(c.teacherId, c.studentId, it) },
         sendFile = { f ->
@@ -245,9 +251,11 @@ fun GroupChat(id: String, name: String, members: Int, onBack: () -> Unit) {
 @Composable
 fun ChatPanel(
     messages: List<ChatMsg>?, names: Map<String, String>, dark: Boolean, modifier: Modifier = Modifier, readOnly: Boolean = false, uploading: Boolean = false,
-    onAttach: ((String) -> Unit)? = null, onLong: ((ChatMsg) -> Unit)? = null, above: (@Composable ColumnScope.() -> Unit)? = null, onSend: (String) -> Unit
+    onAttach: ((String) -> Unit)? = null, onLong: ((ChatMsg) -> Unit)? = null, above: (@Composable ColumnScope.() -> Unit)? = null,
+    onVoice: ((ByteArray) -> Unit)? = null, onError: (String) -> Unit = {}, onSend: (String) -> Unit
 ) {
     var text by remember { mutableStateOf("") }
+    var talking by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
     val newest = messages?.lastOrNull()
     LaunchedEffect(newest?.id) { if (newest != null && (list.firstVisibleItemIndex < 4 || newest.senderId == Api.userId)) list.animateScrollToItem(0) }
@@ -262,7 +270,7 @@ fun ChatPanel(
         Column(Modifier.fillMaxWidth().background(if (dark) Navy2 else Color.White).padding(10.dp)) {
             if (above != null) { above(); Spacer(Modifier.height(8.dp)) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (onAttach != null) {
+                if (onAttach != null && !talking) {
                     if (uploading) Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), color = Blue, strokeWidth = 2.dp) }
                     else {
                         IconTile(Icons.Rounded.Image, L.t("photo"), size = 44.dp) { onAttach("image/*") }
@@ -271,7 +279,7 @@ fun ChatPanel(
                     }
                     Spacer(Modifier.width(8.dp))
                 }
-                OutlinedTextField(
+                if (!talking) OutlinedTextField(
                     text, { text = it.take(2000) }, placeholder = { Text(if (uploading) L.t("uploading") else L.t("typeMessage"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.weight(1f), maxLines = 4, shape = RoundedCornerShape(22.dp),
                     colors = if (dark) OutlinedTextFieldDefaults.colors(
@@ -279,8 +287,9 @@ fun ChatPanel(
                         focusedPlaceholderColor = Color(0xB3FFFFFF), unfocusedPlaceholderColor = Color(0xB3FFFFFF)
                     ) else fieldColors()
                 )
-                Spacer(Modifier.width(8.dp))
-                IconTile(Icons.AutoMirrored.Rounded.Send, L.t("send"), ToneBlue, 48.dp) { if (text.isNotBlank()) { onSend(text.trim()); text = "" } }
+                if (!talking) Spacer(Modifier.width(8.dp))
+                if (onVoice != null && text.isBlank() && !uploading) VoiceButton(if (talking) Modifier.weight(1f) else Modifier, onOpen = { talking = it }, onError = onError) { b, _ -> onVoice(b) }
+                else IconTile(Icons.AutoMirrored.Rounded.Send, L.t("send"), ToneBlue, 48.dp) { if (text.isNotBlank()) { onSend(text.trim()); text = "" } }
             }
         }
     }
@@ -337,6 +346,11 @@ private fun Bubble(m: ChatMsg, names: Map<String, String>, dark: Boolean, onLong
 /** A file inside a chat bubble: photo preview or a file card; tap to open. */
 @Composable
 fun FileBubble(m: ChatMsg, light: Boolean) {
+    if (Voice.isGone(m)) {
+        Text((if (Voice.isVoice(m)) tr("ভয়েস", "Voice message") else tr("ছবি", "Picture")) + tr(": ${num(Voice.KEEP_DAYS)} দিন পর মুছে গেছে", ": ${num(Voice.KEEP_DAYS)} days are over, removed"), color = if (light) Sky else Muted, fontSize = 13.sp, modifier = Modifier.padding(2.dp))
+        return
+    }
+    if (Voice.isVoice(m)) { VoiceNote(Modifier.padding(vertical = 2.dp), light) { Api.fileUrl(m.filePath!!) }; return }
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val isImage = m.fileMime?.startsWith("image/") == true

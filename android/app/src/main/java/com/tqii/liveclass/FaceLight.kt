@@ -3,6 +3,7 @@ package com.tqii.liveclass
 import android.graphics.Matrix
 import android.opengl.GLES20
 import android.os.Handler
+import android.os.SystemClock
 import android.util.Log
 import org.webrtc.GlRectDrawer
 import org.webrtc.GlShader
@@ -24,7 +25,8 @@ import kotlin.math.min
  * Soft light on every camera of the app, the same as in the broadcast on the website (lib/cast/look.ts there):
  * black stays black, white stays white, only what lies between is lifted until the face is well lit; grain is calmed
  * where nothing moves, and small unevenness of the skin goes while eyes, lips and beard stay.
- * Works on the graphics chip, on the camera's own thread. A phone too slow for it goes on with the plain picture.
+ * Works on the graphics chip, on the camera's own thread. A phone under load first gets a lighter kind of it, then for a
+ * while the plain picture; as soon as the phone is at ease again the light comes back by itself.
  */
 class FaceLight(private val handler: Handler) {
     data class Tone(var lo: Float, var hi: Float, var gam: Float)
@@ -56,19 +58,28 @@ float skin(vec3 c){ float y = lum(c), cb = (c.b - y) * .564, cr = (c.r - y) * .7
   vec3 h = c - y; float b = mix(1.45, 1.06, smoothstep(.08, .34, length(h))); b = mix(b, min(b, 1.2), smoothstep(.02, .1, h.r - h.b));
   return clamp((z + h * b * pow(clamp(z / max(y, .05), .5, 2.6), .6)) * vec3(1.012, 1., .985), 0., 1.); }
 void main(){ vec3 c = texture2D(a, v).rgb, sum = c; float all = 1., wide = .02 + .012 * min(lift, 2.);
-  for (int i = 0; i < 16; i++) { float f = float(i), t = f * 2.39996, r = sqrt(f + .6) * 1.7; vec3 e = texture2D(a, v + vec2(cos(t), sin(t)) * r * px).rgb, d = e - c; float w = exp(-dot(d, d) / wide) * (1. - f / 24.); sum += e * w; all += w; }
+  for (int i = 0; i < ROUND; i++) { float f = float(i), t = f * 2.39996, r = sqrt(f + .6) * 1.7; vec3 e = texture2D(a, v + vec2(cos(t), sin(t)) * r * px).rgb, d = e - c; float w = exp(-dot(d, d) / wide) * (1. - f / 24.); sum += e * w; all += w; }
   vec3 even = sum / all, fine = c - even; float amount = max(smoothstep(.08, .5, skin(even)) * .5, clamp((lift - .6) * .9, 0., .85) * .8);
   gl_FragColor = vec4(grade(even + fine * mix(1., smoothstep(.02, .13, length(fine)), amount)), 1.); }"""
         private const val MW = 40; private const val MH = 30
         /** milliseconds a picture may cost before the light gives way */
         @Volatile internal var most = 32.0
+        /** after it gave way it is tried again: soon at first, then less often */
+        fun waitAgain(times: Int) = minOf(120_000L, 12_000L shl minOf(times, 6))
+        private const val CALM_TIME = 15_000L
     }
 
     private class Out(val fb: GlTextureFrameBuffer) { var used = false; var old = false }
 
     @Volatile var on = true
-    /** it doesn't work on this phone, or would hold up the call */
+    /** it doesn't work on this phone at all */
     @Volatile var gone = false; private set
+    /** the phone is busy just now: the plain picture until then */
+    @Volatile private var restUntil = 0L
+    val resting get() = SystemClock.elapsedRealtime() < restUntil
+    /** the lighter kind: half the work, nearly the same look */
+    @Volatile var lite = false; private set
+    private var rests = 0; private var easy = 0L; private var well = 0L; private var upAt = -100_000L; private var notBefore = 0L; private var broken = 0
     @Volatile var done = 0L; private set
     /** milliseconds of a picture, for the log and the test */
     @Volatile var cost = 0.0; private set
@@ -77,7 +88,7 @@ void main(){ vec3 c = texture2D(a, v).rgb, sum = c; float all = 1., wide = .02 +
     private var fresh = true
     private val now = Tone(0.02f, 0.98f, 0.85f); private var goal = Tone(0.02f, 0.98f, 0.85f); private var unlit = true
     private var drawer: GlRectDrawer? = null; private var yuv: YuvConverter? = null
-    private var calm: GlShader? = null; private var meter: GlShader? = null; private var show: GlShader? = null
+    private var calm: GlShader? = null; private var meter: GlShader? = null; private var show: GlShader? = null; private var showLite: GlShader? = null
     private var src: GlTextureFrameBuffer? = null; private var one: GlTextureFrameBuffer? = null; private var two: GlTextureFrameBuffer? = null; private var small: GlTextureFrameBuffer? = null
     private val outs = ArrayList<Out>()
     private val quad = GlUtil.createFloatBuffer(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
@@ -85,14 +96,30 @@ void main(){ vec3 c = texture2D(a, v).rgb, sum = c; float all = 1., wide = .02 +
 
     /** The same picture in good light; null when it stays as it is. The caller releases it. Runs on the camera's thread. */
     fun light(frame: VideoFrame): VideoFrame? {
-        if (!on || gone) { fresh = true; return null }
+        if (!on || gone || resting) { fresh = true; return null }
         val b = frame.buffer as? VideoFrame.TextureBuffer ?: return null
-        return try { make(b, frame) } catch (e: Exception) { Log.w("FaceLight", "off", e); Diag.log("light off: ${e.message}"); gone = true; null }
+        return try { make(b, frame) } catch (e: Exception) { Log.w("FaceLight", "off", e); Diag.log("light off: ${e.message}"); if (++broken > 2) gone = true else rest(); null }
+    }
+    private fun rest() { restUntil = SystemClock.elapsedRealtime() + waitAgain(rests++); lite = true; again() }
+    private fun again() { cost = 0.0; heavy = 0; n = 0; easy = 0; well = 0; fresh = true }
+    /** After a measured picture: a step down at once when it holds up the call, a step up after a calm while. */
+    private fun judge() {
+        val t = SystemClock.elapsedRealtime()
+        heavy = if (cost > most) heavy + 1 else 0
+        if (heavy >= 4) {
+            easy = 0
+            if (!lite) { if (t - upAt < 20_000) notBefore = t + 120_000; Diag.log("light: lighter, ${cost.toInt()} ms a picture"); lite = true; again() }
+            else { Diag.log("light rests: ${cost.toInt()} ms a picture"); rest() }
+            return
+        }
+        if (well == 0L) well = t else if (t - well > 60_000) rests = 0
+        if (!lite || cost * 2.3 > most * 0.75 || t < notBefore) { easy = 0; return }
+        if (easy == 0L) easy = t else if (t - easy > CALM_TIME) { lite = false; upAt = t; again(); Diag.log("light: full again") }
     }
 
     private fun make(b: VideoFrame.TextureBuffer, frame: VideoFrame): VideoFrame? {
         val from = System.nanoTime()
-        if (drawer == null) { drawer = GlRectDrawer(); yuv = YuvConverter(); calm = GlShader(VERT, HEAD + CALM); meter = GlShader(VERT, HEAD + METER); show = GlShader(VERT, HEAD + SHOW) }
+        if (drawer == null) { drawer = GlRectDrawer(); yuv = YuvConverter(); calm = GlShader(VERT, HEAD + CALM); meter = GlShader(VERT, HEAD + METER); show = GlShader(VERT, HEAD + SHOW.replace("ROUND", "16")); showLite = GlShader(VERT, HEAD + SHOW.replace("ROUND", "7")) }
         if (w != b.width || h != b.height) size(b.width, b.height)
         val out = outs.firstOrNull { !it.used } ?: return null
         GLES20.glDisable(GLES20.GL_BLEND)
@@ -106,7 +133,7 @@ void main(){ vec3 c = texture2D(a, v).rgb, sum = c; float all = 1., wide = .02 +
         val metered = n++ % 8 == 0 || n < 4
         if (metered) look()
         now.lo += (goal.lo - now.lo) * 0.07f; now.hi += (goal.hi - now.hi) * 0.07f; now.gam += (goal.gam - now.gam) * 0.07f
-        pass(show!!, out.fb, one!!.textureId, 0) {
+        pass(if (lite) showLite!! else show!!, out.fb, one!!.textureId, 0) {
             GLES20.glUniform1f(it.getUniformLocation("lo"), now.lo); GLES20.glUniform1f(it.getUniformLocation("hi"), now.hi); GLES20.glUniform1f(it.getUniformLocation("gam"), now.gam)
             GLES20.glUniform1f(it.getUniformLocation("lift"), min(2.4f, max(0f, (1 / now.gam - 1) * 1.7f)))
         }
@@ -115,8 +142,7 @@ void main(){ vec3 c = texture2D(a, v).rgb, sum = c; float all = 1., wide = .02 +
         if (metered && n > 4) {
             val ms = (System.nanoTime() - from) / 1e6
             cost = if (cost == 0.0) ms else cost + (ms - cost) * 0.3
-            heavy = if (cost > most) heavy + 1 else 0
-            if (heavy >= 4) { gone = true; Diag.log("light off: ${cost.toInt()} ms a picture") }
+            judge()
         }
         out.used = true; done++
         val made = TextureBufferImpl(w, h, VideoFrame.TextureBuffer.Type.RGB, out.fb.textureId, Matrix(), handler, yuv!!) {
@@ -158,7 +184,7 @@ void main(){ vec3 c = texture2D(a, v).rgb, sum = c; float all = 1., wide = .02 +
         gone = true
         try {
             listOf(src, one, two, small).forEach { it?.release() }; outs.forEach { it.fb.release() }; outs.clear()
-            calm?.release(); meter?.release(); show?.release(); drawer?.release(); yuv?.release()
+            calm?.release(); meter?.release(); show?.release(); showLite?.release(); drawer?.release(); yuv?.release()
         } catch (e: Exception) { Log.w("FaceLight", "release", e) }
         src = null; one = null; two = null; small = null; drawer = null; w = 0
     }

@@ -87,6 +87,12 @@ object Site {
     /** A short-lived address of a book's file, for someone in this running call. */
     suspend fun bookUrl(key: String, call: String): String =
         call("books", JSONObject().put("key", key).put("call", call)).str("url") ?: throw ApiException(404, "book")
+    /** The same for the student's own book, at any time. */
+    suspend fun homeBookUrl(key: String): String = call("books", JSONObject().put("key", key).put("home", true)).str("url") ?: throw ApiException(404, "book")
+    /** Keeps a page for every device: "class" where the class stands, "home" where the student stopped at home, "choose" the own book. */
+    suspend fun keepPage(place: String, key: String, page: Int, call: String = "") {
+        call("books", JSONObject().put("place", place).put("key", key).put("page", page).apply { if (call.isNotEmpty()) put("call", call) })
+    }
 
     /** Sends a form; returns (saved?, the website's own message). */
     suspend fun send(kind: String, body: JSONObject): Pair<Boolean, String> = call(kind, body).let { it.optBoolean("ok") to it.optString("message") }

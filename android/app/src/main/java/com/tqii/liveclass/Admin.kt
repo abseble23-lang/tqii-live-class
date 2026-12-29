@@ -149,7 +149,7 @@ fun AdminRoot(onLogout: () -> Unit) {
         NavItem("manage", L.t("manage"), Icons.Rounded.Dashboard), NavItem("calls", L.t("calls"), Icons.Rounded.History), NavItem("more", L.t("settings"), Icons.Rounded.Settings)
     )
     Box(Modifier.fillMaxSize()) {
-        Shell(stack.lastOrNull(), tab, items, 2, { tab = it }, nav.back, "live", pageContent = { p ->
+        Shell(stack.lastOrNull(), tab, items, 2, { tab = it }, nav.back, "live", bar = tab != "manage" || !web.full, pageContent = { p ->
             when (p.kind) {
                 "chat" -> d.contacts.firstOrNull { it.teacherId == p.id && it.studentId == p.sub }?.let { ChatScreen(it, nav.back) } ?: Page(L.t("chat"), onBack = nav.back) { item { if (d.loading) Loading() else EmptyCard() } }
                 "office" -> d.talk.people.firstOrNull { it.optString("id") == p.id }.let { o ->
@@ -170,16 +170,7 @@ fun AdminRoot(onLogout: () -> Unit) {
                 "talk" -> AdminTalk(d, nav)
                 "logins" -> AdminStudents(d, nav, back = false)
                 "calls" -> AdminCalls(d, nav)
-                "manage" -> Column(Modifier.fillMaxSize()) {
-                    // drawn after the web page, so the page can never cover it
-                    Box(Modifier.zIndex(1f)) {
-                        BrandHeader(L.t("adminTagline"), adminRole(), actions = {
-                            HeadButton(Icons.Rounded.OpenInBrowser, L.t("openInBrowser")) { web.openOutside(act) }
-                            HeadButton(Icons.Rounded.Refresh, L.t("refresh")) { web.reload() }
-                        })
-                    }
-                    AdminPanelWeb(web)
-                }
+                "manage" -> AdminPanelTab(web, adminRole()) { web.openOutside(act) }
                 else -> AdminMore(d, nav)
             }
         }

@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -18,7 +20,7 @@ class FilesTest {
     private val ins = InstrumentationRegistry.getInstrumentation()
     private val ctx = ins.targetContext.applicationContext
     private fun shot(n: String) { ins.uiAutomation.takeScreenshot()?.let { val b = it.copy(Bitmap.Config.ARGB_8888, false); File(ctx.filesDir, "shots").mkdirs(); File(ctx.filesDir, "shots/$n.jpg").outputStream().use { o -> Bitmap.createScaledBitmap(b, 540, b.height * 540 / b.width, true).compress(Bitmap.CompressFormat.JPEG, 82, o) } } }
-    private val page = """<html><head><meta name=viewport content="width=device-width"><title>start</title></head><body><h1>Test</h1><video id=v width=300 height=170 controls></video><script>
+    private val page = """<html><head><meta name=viewport content="width=device-width"><title>start</title><style>body{margin:0;min-height:100vh;background:#eceaf6;font:18px sans-serif}h1{margin:0;padding:18px;font-size:24px}.top,.pill{display:none}.room{background:#f3f6ff}.room .top{display:block;background:#1746c9;color:#fff;padding:16px}.room h1{display:none}.pill{display:block;position:fixed;right:14px;bottom:10px;background:#2563eb;color:#fff;border-radius:20px;padding:14px 20px}.room .pill{display:none}</style></head><body><div class=top>Room</div><h1>Page</h1><div class=pill>Menu</div><video id=v width=300 height=170 controls></video><script>
 function sha(b){return b.arrayBuffer().then(function(a){return b.size+':'+new Uint8Array(a).reduce(function(s,x){return (s*31+x)>>>0},7)})}
 function make(n,t){var u=new Uint8Array(n);for(var i=0;i<n;i++)u[i]=(i*7+(i>>8))&255;return new Blob([u],{type:t})}
 async function go(){try{for(var i=0;i<100&&!window.TQIIFiles;i++)await new Promise(r=>setTimeout(r,100));
@@ -38,10 +40,17 @@ go()</script></body></html>"""
     @Test fun files() {
         web(); val st = PanelState()
         ActivityScenario.launch(ComponentActivity::class.java).use { a ->
-            a.onActivity { it.setContent { AppTheme { AdminPanelWeb(st) } } }
+            a.onActivity { act -> androidx.core.view.WindowCompat.setDecorFitsSystemWindows(act.window, false); act.setContent { AppTheme {
+                val items = listOf("live" to Icons.Rounded.Sensors, "talk" to Icons.Rounded.Groups, "manage" to Icons.Rounded.Dashboard, "calls" to Icons.Rounded.History, "more" to Icons.Rounded.Settings).map { (k, i) -> NavItem(k, if (k == "manage") L.t("manage") else k, i) }
+                Shell(null, "manage", items, 2, {}, {}, "live", bar = !st.full, pageContent = {}) { AdminPanelTab(st, "প্রধান অ্যাডমিন") {} }
+            } } }
             var t = ""; val from = System.currentTimeMillis()
             while (!t.startsWith("R|") && System.currentTimeMillis() - from < 60000) { Thread.sleep(400); ins.runOnMainSync { t = st.web?.title ?: "" } }
-            android.util.Log.i("ClassTest", "title $t"); shot("80-files")
+            android.util.Log.i("ClassTest", "title $t"); Thread.sleep(3800); shot("80-files")
+            fun js(s: String) { ins.runOnMainSync { st.web!!.evaluateJavascript(s, null) }; Thread.sleep(1500) }
+            js("TQIIApp.full(true);document.body.className='room';window.TQIIBack=function(){document.title='back';TQIIApp.full(false);document.body.className=''}"); assertTrue(st.full); shot("81-room")
+            ins.uiAutomation.executeShellCommand("input keyevent 4").close(); Thread.sleep(2500)
+            var now = ""; ins.runOnMainSync { now = st.web!!.title ?: "" }; assertEquals("back", now); assertFalse(st.full); shot("82-back")
             val p = t.split("|"); assertEquals("saved", p[1]); assertEquals("0", p[3]); assertEquals("saved", p[4]); assertTrue(p[5].endsWith("100"))
             Thread.sleep(1500)
             val v = rows(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "TQII ব্রডকাস্ট - 2026%"); android.util.Log.i("ClassTest", "video $v")

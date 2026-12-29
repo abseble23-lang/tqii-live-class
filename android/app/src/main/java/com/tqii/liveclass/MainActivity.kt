@@ -409,7 +409,7 @@ fun FullScreenBanner() {
 /** The tabs with their bottom bar, and pages that slide in above them. Each tab keeps its scroll place. */
 @Composable
 fun Shell(page: Go?, tab: String, items: List<NavItem>, center: Int, onTab: (String) -> Unit, onBack: () -> Unit,
-          home: String, pageContent: @Composable (Go) -> Unit, tabContent: @Composable (String) -> Unit) {
+          home: String, bar: Boolean = true, pageContent: @Composable (Go) -> Unit, tabContent: @Composable (String) -> Unit) {
     val keep = rememberSaveableStateHolder()
     BackHandler(enabled = page == null && tab != home) { onTab(home) }
     AnimatedContent(
@@ -424,7 +424,7 @@ fun Shell(page: Go?, tab: String, items: List<NavItem>, center: Int, onTab: (Str
             pageContent(p)
         } else Column(Modifier.fillMaxSize().background(Mist)) {
             Box(Modifier.weight(1f).fillMaxWidth()) { keep.SaveableStateProvider(tab) { tabContent(tab) } }
-            if (items.size > 1) BottomBar(items, tab, center, onTab)
+            if (bar && items.size > 1) BottomBar(items, tab, center, onTab)
         }
     }
 }

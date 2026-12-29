@@ -35,6 +35,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -43,8 +45,10 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -84,6 +88,8 @@ class PanelState {
     /** The page being opened now has failed. */
     var failed = false
     var canGoBack by mutableStateOf(false)
+    /** A room of the page (recording, video) wants the whole screen: the app's header and bar step aside. */
+    var full by mutableStateOf(false)
     var pendingFiles: ValueCallback<Array<Uri>>? = null
 
     var start = Panel.URL
@@ -153,6 +159,7 @@ private fun buildPanelWebView(ctx: Context, st: PanelState): WebView {
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             st.loading = true
             st.failed = false
+            st.full = false
             files.clear()
         }
 
@@ -243,6 +250,10 @@ private fun buildPanelWebView(ctx: Context, st: PanelState): WebView {
 
 /** window.print() bridge: opens Android's print dialog (print or "Save as PDF") for the current page. */
 class PrintBridge(private val ctx: Context, private val st: PanelState, private val main: Handler) {
+    /** The page says when one of its rooms fills the screen, and when it is closed again. */
+    @JavascriptInterface
+    fun full(on: Boolean) { main.post { st.full = on } }
+
     @JavascriptInterface
     fun print() {
         main.post {
@@ -260,6 +271,23 @@ class PrintBridge(private val ctx: Context, private val st: PanelState, private 
 private var panelFileLauncher: ((Intent) -> Unit)? = null
 /** Asks for Android permissions while the panel tab is on screen, then runs the second part. */
 private var panelPermissions: ((List<String>, () -> Unit) -> Unit)? = null
+
+/** The panel under the app's header. The header ends straight here: the page goes on right below it, with no corners between two colours. */
+@Composable
+fun AdminPanelTab(st: PanelState, role: String, outside: () -> Unit) {
+    val full = st.full
+    Column(Modifier.fillMaxSize().background(if (full) RoomBlue else Mist).then(if (full) Modifier.statusBarsPadding().navigationBarsPadding().imePadding() else Modifier)) {
+        // drawn after the web page, so the page can never cover it
+        if (!full) Box(Modifier.zIndex(1f)) {
+            BrandHeader(L.t("adminTagline"), role, corner = 0.dp, actions = {
+                HeadButton(Icons.Rounded.OpenInBrowser, L.t("openInBrowser"), outside)
+                HeadButton(Icons.Rounded.Refresh, L.t("refresh")) { st.reload() }
+            })
+        }
+        AdminPanelWeb(st)
+    }
+}
+private val RoomBlue = Color(0xFF1746C9)
 
 @Composable
 fun AdminPanelWeb(st: PanelState) {
@@ -286,6 +314,8 @@ fun AdminPanelWeb(st: PanelState) {
     }
 
     BackHandler(enabled = st.canGoBack) { st.web?.goBack() }
+    // inside a room "back" is the room's own way out, which asks first
+    BackHandler(enabled = st.full) { st.web?.evaluateJavascript("window.TQIIBack&&window.TQIIBack()", null) }
 
     Box(Modifier.fillMaxSize().background(Mist)) {
         AndroidView(

@@ -137,6 +137,8 @@ private fun buildPanelWebView(ctx: Context, st: PanelState): WebView {
 
     // window.print() does nothing in a WebView: send it to Android's print / "Save as PDF".
     wv.addJavascriptInterface(PrintBridge(ctx, st, main), "TQIIApp")
+    val files = PanelFiles(ctx, main) { need, then -> panelPermissions?.let { it(need, then); true } ?: false }
+    wv.addJavascriptInterface(files, "TQIIFile")
 
     wv.webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -151,6 +153,7 @@ private fun buildPanelWebView(ctx: Context, st: PanelState): WebView {
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             st.loading = true
             st.failed = false
+            files.clear()
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
@@ -159,7 +162,7 @@ private fun buildPanelWebView(ctx: Context, st: PanelState): WebView {
             st.canGoBack = view.canGoBack()
             CookieManager.getInstance().flush()
             if (url != null && Panel.isOurs(Uri.parse(url))) {
-                view.evaluateJavascript("window.print=function(){TQIIApp.print()};", null)
+                view.evaluateJavascript("window.print=function(){TQIIApp.print()};" + files.script, null)
             }
         }
 
@@ -177,6 +180,9 @@ private fun buildPanelWebView(ctx: Context, st: PanelState): WebView {
 
     wv.webChromeClient = object : WebChromeClient() {
         override fun onProgressChanged(view: WebView, newProgress: Int) { st.progress = newProgress }
+
+        // without a picture of its own a video shows a grey triangle, stretched over the whole frame
+        override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF0E1B3F.toInt()) }
 
         // microphone and camera for the panel's own pages, after Android's permission
         override fun onPermissionRequest(request: PermissionRequest) {

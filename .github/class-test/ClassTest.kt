@@ -109,7 +109,7 @@ class ClassTest {
             say("met in ${until("meet", 40000) { seeS.n > 5 && seeT.n > 5 }} ms"); Thread.sleep(5000)
             val lit = seeT.take(); save(lit, "02-student-gets-light", 480); say("light: ${tc.light.done} pictures, ${"%.0f".format(tc.light.cost)} ms, gone ${tc.light.gone}, bright ${lum(lit).toInt()}, camera ${lum(tc.pic).toInt()}")
             assertFalse(tc.light.gone); assertTrue(lum(lit) > lum(tc.pic) * 1.25)
-            shot("01-class"); ui { t.unread.value = 2 }; Thread.sleep(700); tap("আরো"); shot("03-menu"); tap("আরো")
+            shot("01-class"); ui { t.unread.value = 2 }; Thread.sleep(700); tap("আরো"); until("menu", 15000) { find("ছবির আলো") != null }; Thread.sleep(3500); shot("03-menu"); tap("আরো"); Thread.sleep(1500)
             // recording
             tap("রেকর্ড"); until("records", 5000) { t.recSince.value != 0L }; until("student is told", 5000) { s.peers["a"]?.rec?.value == true }
             val rec = field<ClassRecorder>(t, "recorder"); var tone = true
@@ -119,6 +119,7 @@ class ClassTest {
             // the student shows something
             val page = ui { Cam(s, factory(s), "page", "a.jpg", false) }; ui { s.showScreen(page.track) }; until("sharing seen", 8000) { t.peers["z"]?.sharing?.value == true }; Thread.sleep(6000); shot("06-shared")
             ui { val f = CallManager::class.java.getDeclaredField("screenTrack"); f.isAccessible = true; f.set(s, null); s.stopShare() }; Thread.sleep(2500)
+            say("milliseconds of a picture: frame, copy, together, hand over: ${rec.took.map { it.toInt() }}")
             ui { t.toggleRecord() }; say("saved in ${until("saved", 12000) { t.recSince.value == 0L && films().any { it.ms > 0 } }} ms"); tone = false; Thread.sleep(1200); shot("07-saved")
             val f = films().last(); val r = MediaMetadataRetriever().apply { setDataSource(ctx, f.uri) }
             say("${f.name}: ${f.ms} ms, ${f.size / 1024} KB, ${r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)}x${r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)}, loud ${loud(f.uri)}")
@@ -145,6 +146,19 @@ class ClassTest {
             ui { m.toggleRecord() }; Thread.sleep(3000); ui { m.leave() }; Thread.sleep(700)
         }
         say("films ${films().map { it.ms }}")
+    }
+
+    /** The recorder with one camera and nothing else on this phone: does it keep its pace? */
+    @Test fun alone() {
+        login(); films().forEach { ctx.contentResolver.delete(it.uri, null, null) }; val room = Room()
+        val m = ui { CallManager(ctx, "00000000-0000-4000-8000-000000000001", "t", "s", withCamera = false, me = "a") { _, meta, _, l -> Wire(room, "a", meta!!, l) }.also { it.start() } }
+        val cam = ui { Cam(m, factory(m), "cam", "a.jpg", false).also { c -> m.localVideo.value = c.track; m.camOn.value = true } }
+        ui { m.toggleRecord() }; Thread.sleep(300); val rec = field<ClassRecorder>(m, "recorder"); Thread.sleep(9700); say("alone, ms: frame, copy, together, hand over: ${rec.took.map { it.toInt() }}")
+        ui { m.toggleRecord() }; until("saved", 12000) { m.recSince.value == 0L && films().any { it.ms > 0 } }; val f = films().last()
+        val x = MediaExtractor().apply { setDataSource(ctx, f.uri, null) }; val c = IntArray(2); val end = LongArray(2)
+        for (i in 0 until x.trackCount) { val v = if (x.getTrackFormat(i).getString(MediaFormat.KEY_MIME)!!.startsWith("video")) 0 else 1; x.selectTrack(i); x.seekTo(0, MediaExtractor.SEEK_TO_PREVIOUS_SYNC); while (x.sampleTime >= 0) { c[v]++; end[v] = x.sampleTime / 1000; if (!x.advance()) break }; x.unselectTrack(i) }
+        say("alone: ${f.ms} ms, ${c[0]} pictures to ${end[0]} ms, ${c[1]} pieces of sound to ${end[1]} ms"); assertTrue(kotlin.math.abs(end[1] - f.ms) < 700)
+        cam.run = false; Thread.sleep(200); ui { m.leave() }
     }
 
     @Test fun small() {

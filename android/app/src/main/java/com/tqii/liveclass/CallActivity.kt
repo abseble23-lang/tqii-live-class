@@ -323,26 +323,21 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(7.dp).clip(CircleShape).background(if (m.connected.value) LiveRed else Color.Gray))
                     Spacer(Modifier.width(6.dp))
-                    Text(
+                    // whoever records it: everyone in the class sees that
+                    if (m.recSince.value != 0L || m.peers.values.any { it.rec.value }) {
+                        Text(tr("রেকর্ড হচ্ছে", "Recording"), color = Color(0xFFFFE0DC), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                            modifier = Modifier.clip(CircleShape).background(Color(0x47E5383B)).border(1.dp, Color(0xFFFF7A70), CircleShape).padding(horizontal = 9.dp, vertical = 1.dp))
+                        Spacer(Modifier.width(7.dp))
+                        Text(elapsed, color = Color(0xCCFFFFFF), fontSize = 12.sp, maxLines = 1)
+                    } else Text(
                         when {
                             !m.connected.value -> L.t("connecting")
                             remotes.isEmpty() -> "$elapsed · ${L.t("waitingOthers")}"
                             else -> "$elapsed · ${remotes.size + 1} ${L.t("joined")}"
                         },
-                        color = Color(0x99FFFFFF), fontSize = 12.sp
+                        color = Color(0x99FFFFFF), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 }
-            }
-            if (m.recSince.value != 0L || m.peers.values.any { it.rec.value }) {
-                Row(
-                    Modifier.clip(CircleShape).background(Color(0x47E5383B)).border(1.5.dp, Color(0xFFFF7A70), CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFFF5146)))
-                    Spacer(Modifier.width(6.dp))
-                    Text(tr("রেকর্ড হচ্ছে", "Recording"), color = Color(0xFFFFE0DC), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                }
-                Spacer(Modifier.width(8.dp))
             }
             val open = m.book.value != null
             if (!m.meet) Row(

@@ -88,6 +88,7 @@ class ClassRecorder(private val ctx: Context, private val shared: EglBase.Contex
         override fun onFrame(f: VideoFrame) { if (shut) return; f.retain(); wait.getAndSet(f)?.release() ?: h.post { copy() } }
         fun copy() {
             val f = wait.getAndSet(null) ?: return
+            val from = System.nanoTime()
             try {
                 if (dead || shut || tw == 0) return
                 val fw = f.rotatedWidth.toFloat(); val fh = f.rotatedHeight.toFloat(); val m = Matrix()
@@ -100,6 +101,7 @@ class ClassRecorder(private val ctx: Context, private val shared: EglBase.Contex
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, b.frameBufferId); GLES20.glDisable(GLES20.GL_BLEND)
                 frames!!.drawFrame(f, drawer!!, m, 0, 0, pw, ph)
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0); got = true
+                note(1, from)
             } catch (e: Exception) { Log.w("Recorder", "copy", e) } finally { f.release() }
         }
         fun close() { shut = true; wait.getAndSet(null)?.release(); fb?.release(); fb = null }
@@ -112,10 +114,15 @@ class ClassRecorder(private val ctx: Context, private val shared: EglBase.Contex
     private var muxer: MediaMuxer? = null; private var vt = -1; private var at = -1; private var muxing = false
     private class Kept(val video: Boolean, val data: ByteBuffer, val info: MediaCodec.BufferInfo)
     private val early = ArrayList<Kept>()
+    private val gate = Any() // the file takes pictures and sound from two threads
+    private var speaker: Thread? = null
+    /** average milliseconds of a picture: writing the frame around it, copying the cameras, putting it together, handing it over */
+    val took = DoubleArray(4)
+    private fun note(i: Int, from: Long) { val ms = (System.nanoTime() - from) / 1e6; took[i] = if (took[i] == 0.0) ms else took[i] * .95 + ms * .05 }
     private var uri: Uri? = null; private var fd: ParcelFileDescriptor? = null; private var file: File? = null
     private var W = 1280; private var H = 720; private var t0 = 0L; private var written = 0L; private var drawn = 0L
     @Volatile private var dead = false
-    private var over = false
+    @Volatile private var over = false
     // touched on the main thread only
     private val feeds = LinkedHashMap<VideoTrack, Feed>(); private var said: List<RecTile> = emptyList()
     // touched on the recorder's thread only
@@ -156,6 +163,8 @@ class ClassRecorder(private val ctx: Context, private val shared: EglBase.Contex
         coverBmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
         cover = GlUtil.generateTexture(GLES20.GL_TEXTURE_2D)
         t0 = System.nanoTime()
+        // the sound has a thread of its own: however long a picture takes, no word is lost
+        speaker = Thread({ sounds() }, "recorder-sound").apply { start() }
         Diag.log("recording ${W}x$H")
     }
 
@@ -204,7 +213,7 @@ class ClassRecorder(private val ctx: Context, private val shared: EglBase.Contex
             if (dead || over) return
             try {
                 val now = System.nanoTime() - t0
-                sound(now); picture(now); drain(false)
+                picture(now); drain(video, true, false)
                 if (drawn % (FPS * 5) == 0L && room() < 120_000_000) { Diag.log("recorder: phone full"); finish(full = true); return }
             } catch (e: Throwable) { Log.w("Recorder", "tick", e); Diag.log("recorder: ${e.message}"); finish(); return }
             val next = drawn * 1_000_000_000L / FPS - (System.nanoTime() - t0)
@@ -213,10 +222,19 @@ class ClassRecorder(private val ctx: Context, private val shared: EglBase.Contex
     }
 
     private val sum = IntArray(PIECE); private val pcm = ByteBuffer.allocateDirect(PIECE * 2).order(ByteOrder.LITTLE_ENDIAN)
+    private fun sounds() {
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
+        try {
+            while (!over) { sound(System.nanoTime() - t0); drain(audio, false, false); Thread.sleep(10) }
+            sound(System.nanoTime() - t0)
+            audio?.let { a -> val i = a.dequeueInputBuffer(500_000); if (i >= 0) a.queueInputBuffer(i, 0, 0, written * 1_000_000 / RATE, MediaCodec.BUFFER_FLAG_END_OF_STREAM) }
+            drain(audio, false, true)
+        } catch (e: Throwable) { Log.w("Recorder", "sound", e); Diag.log("recorder sound: ${e.message}") }
+    }
     private fun sound(now: Long) {
         val a = audio ?: return
         while ((written + PIECE) * 1_000_000_000L / RATE <= now) {
-            val i = a.dequeueInputBuffer(0); if (i < 0) return
+            val i = a.dequeueInputBuffer(0); if (i < 0) { drain(a, false, false); if (over) return; Thread.sleep(2); continue }
             sum.fill(0); mine.pull(sum); others.values.forEach { it.pull(sum) }
             pcm.clear(); for (v in sum) pcm.putShort(v.coerceIn(-32768, 32767).toShort()); pcm.flip()
             a.getInputBuffer(i)!!.apply { clear(); put(pcm) }
@@ -227,7 +245,8 @@ class ClassRecorder(private val ctx: Context, private val shared: EglBase.Contex
     private val flat = floatArrayOf(1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f); private val turned = floatArrayOf(1f, 0f, 0f, 0f, 0f, -1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 1f)
     private fun picture(now: Long) {
         val d = drawer ?: return; val s = H / 720f
-        if (stale || now / 1_000_000_000 != coverAt) { coverAt = now / 1_000_000_000; stale = false; paint() }
+        if (stale || now / 1_000_000_000 != coverAt) { coverAt = now / 1_000_000_000; stale = false; val from = System.nanoTime(); paint(); note(0, from) }
+        val from = System.nanoTime()
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0); GLES20.glDisable(GLES20.GL_BLEND); GLES20.glViewport(0, 0, W, H); GLES20.glClearColor(.05f, .1f, .24f, 1f); GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         tiles.forEachIndexed { i, t ->
             val f = shownFeeds[t] ?: return@forEachIndexed; val b = f.fb ?: return@forEachIndexed; if (!f.got) return@forEachIndexed
@@ -238,7 +257,7 @@ class ClassRecorder(private val ctx: Context, private val shared: EglBase.Contex
         // everything that is no video lies over it, with holes for the pictures
         GLES20.glEnable(GLES20.GL_BLEND); GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         d.drawRgb(cover, turned, W, H, 0, 0, W, H); GLES20.glDisable(GLES20.GL_BLEND)
-        egl!!.swapBuffers(now); drawn = maxOf(drawn + 1, now * FPS / 1_000_000_000L)
+        note(2, from); val hand = System.nanoTime(); egl!!.swapBuffers(now); note(3, hand); drawn = maxOf(drawn + 1, now * FPS / 1_000_000_000L)
     }
 
     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -269,30 +288,30 @@ class ClassRecorder(private val ctx: Context, private val shared: EglBase.Contex
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0); GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, cover); GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0); GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
     }
 
-    private val info = MediaCodec.BufferInfo()
-    /** Hands what is ready to the file. With [end] it waits for the last piece of both. */
-    private fun drain(end: Boolean) {
-        val until = SystemClock.elapsedRealtime() + 2500
-        for ((codec, isVideo) in listOf(video to true, audio to false)) {
-            val c = codec ?: continue
-            while (true) {
-                val i = c.dequeueOutputBuffer(info, if (end) 20_000 else 0)
-                if (i == MediaCodec.INFO_TRY_AGAIN_LATER) { if (!end || SystemClock.elapsedRealtime() > until) break; continue }
-                if (i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+    /** Hands what is ready to the file. With [end] it waits for the last piece. */
+    private fun drain(codec: MediaCodec?, isVideo: Boolean, end: Boolean) {
+        val c = codec ?: return; val info = MediaCodec.BufferInfo(); val until = SystemClock.elapsedRealtime() + 2500
+        while (true) {
+            val i = c.dequeueOutputBuffer(info, if (end) 20_000 else 0)
+            if (i == MediaCodec.INFO_TRY_AGAIN_LATER) { if (!end || SystemClock.elapsedRealtime() > until) break; continue }
+            if (i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                synchronized(gate) {
                     val t = muxer!!.addTrack(c.outputFormat); if (isVideo) vt = t else at = t
                     if (vt >= 0 && at >= 0) { muxer!!.start(); muxing = true; early.sortedBy { it.info.presentationTimeUs }.forEach { k -> muxer!!.writeSampleData(if (k.video) vt else at, k.data, k.info) }; early.clear() }
-                    continue
                 }
-                if (i < 0) continue
-                val b = c.getOutputBuffer(i)
-                if (b != null && info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
-                    b.position(info.offset); b.limit(info.offset + info.size)
+                continue
+            }
+            if (i < 0) continue
+            val b = c.getOutputBuffer(i)
+            if (b != null && info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+                b.position(info.offset); b.limit(info.offset + info.size)
+                synchronized(gate) {
                     if (muxing) muxer!!.writeSampleData(if (isVideo) vt else at, b, info)
                     else early += Kept(isVideo, ByteBuffer.allocateDirect(info.size).also { it.put(b); it.flip() }, MediaCodec.BufferInfo().also { it.set(0, info.size, info.presentationTimeUs, info.flags) })
                 }
-                c.releaseOutputBuffer(i, false)
-                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
             }
+            c.releaseOutputBuffer(i, false)
+            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
         }
     }
 
@@ -302,10 +321,8 @@ class ClassRecorder(private val ctx: Context, private val shared: EglBase.Contex
         over = true
         var ok = false
         if (!broken) try {
-            sound(System.nanoTime() - t0)
             video?.signalEndOfInputStream()
-            audio?.let { a -> val i = a.dequeueInputBuffer(200_000); if (i >= 0) a.queueInputBuffer(i, 0, 0, written * 1_000_000 / RATE, MediaCodec.BUFFER_FLAG_END_OF_STREAM) }
-            drain(true)
+            drain(video, true, true); speaker?.join(3000)
             if (muxing) { muxer!!.stop(); ok = true }
         } catch (e: Throwable) { Log.w("Recorder", "finish", e); Diag.log("recorder finish: ${e.message}") }
         dead = true
@@ -317,16 +334,17 @@ class ClassRecorder(private val ctx: Context, private val shared: EglBase.Contex
             uri?.let { u -> if (ok) ctx.contentResolver.update(u, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null) else ctx.contentResolver.delete(u, null, null) }
             file?.let { f -> if (ok) MediaScannerConnection.scanFile(ctx, arrayOf(f.path), arrayOf("video/mp4"), null) else f.delete() }
         }
+        Diag.log("recording pictures $drawn, ms ${took.joinToString { "%.0f".format(it) }}")
         Diag.log("recording saved=$ok ${(System.nanoTime() - t0) / 1_000_000_000}s")
         main.post { feeds.keys.toList().forEach { t -> feeds.remove(t)?.let { f -> f.shut = true; try { t.removeSink(f) } catch (_: Exception) {} } }; sinks.keys.toList().forEach { forget(it) }; onEnd(ok, full) }
         thread.quitSafely()
     }
 
-    /** Ends the recording. With [wait] it is saved when this returns, for the moment the call closes. */
+    /** Ends the recording. It needs nothing of the call any more; with [wait] it gets a moment to be done before the call closes. */
     fun stop(wait: Boolean = false) {
-        feeds.keys.toList().forEach { t -> feeds[t]?.let { f -> f.shut = true; try { t.removeSink(f) } catch (_: Exception) {} } }; feeds.clear()
+        feeds.keys.toList().forEach { t -> feeds[t]?.let { f -> f.shut = true; try { t.removeSink(f) } catch (_: Exception) {}; f.wait.getAndSet(null)?.release() } }; feeds.clear()
         sinks.keys.toList().forEach { forget(it) }
         val done = CountDownLatch(1)
-        if (h.post { finish(); done.countDown() } && wait) done.await(5, TimeUnit.SECONDS)
+        if (h.post { finish(); done.countDown() } && wait) done.await(1500, TimeUnit.MILLISECONDS)
     }
 }

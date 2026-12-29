@@ -319,6 +319,7 @@ class ClassRecorder(private val ctx: Context, private val shared: EglBase.Contex
     private fun finish(full: Boolean = false, broken: Boolean = false) {
         if (over) return
         over = true
+        val from = System.nanoTime()
         var ok = false
         if (!broken) try {
             video?.signalEndOfInputStream()
@@ -334,6 +335,7 @@ class ClassRecorder(private val ctx: Context, private val shared: EglBase.Contex
             uri?.let { u -> if (ok) ctx.contentResolver.update(u, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null) else ctx.contentResolver.delete(u, null, null) }
             file?.let { f -> if (ok) MediaScannerConnection.scanFile(ctx, arrayOf(f.path), arrayOf("video/mp4"), null) else f.delete() }
         }
+        Log.i("Recorder", "saved=$ok pictures $drawn sound $written tracks $vt $at muxing $muxing in ${(System.nanoTime() - from) / 1_000_000} ms")
         Diag.log("recording pictures $drawn, ms ${took.joinToString { "%.0f".format(it) }}")
         Diag.log("recording saved=$ok ${(System.nanoTime() - t0) / 1_000_000_000}s")
         main.post { feeds.keys.toList().forEach { t -> feeds.remove(t)?.let { f -> f.shut = true; try { t.removeSink(f) } catch (_: Exception) {} } }; sinks.keys.toList().forEach { forget(it) }; onEnd(ok, full) }

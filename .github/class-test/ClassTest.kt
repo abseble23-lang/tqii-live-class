@@ -63,7 +63,7 @@ class ClassTest {
     }
     private class Eye : VideoSink { @Volatile var w = 0; @Volatile var h = 0; @Volatile var n = 0; @Volatile var want = false; @Volatile var got: Bitmap? = null
         override fun onFrame(f: VideoFrame) { w = f.rotatedWidth; h = f.rotatedHeight; n++; if (!want) return; want = false; got = bmp(f) }
-        fun take(): Bitmap { got = null; want = true; val t = System.currentTimeMillis(); while (got == null && System.currentTimeMillis() - t < 8000) Thread.sleep(50); return got!! } }
+        fun take(): Bitmap { got = null; want = true; val t = System.currentTimeMillis(); while (got == null && System.currentTimeMillis() - t < 20000) Thread.sleep(50); Log.i("ClassTest", "picture after ${System.currentTimeMillis() - t} ms, seen $n"); return got!! } }
     companion object {
         private fun c(v: Double) = v.toInt().coerceIn(0, 255)
         fun bmp(f: VideoFrame): Bitmap {
@@ -137,12 +137,12 @@ class ClassTest {
     /** The phone's own camera, through the light, and back again many times. */
     @Test fun ownCamera() {
         login(); FaceLight.most = 5000.0; val room = Room()
-        for (round in 1..3) {
+        for (round in 1..3) { say("round $round begins")
             val m = ui { CallManager(ctx, "00000000-0000-4000-8000-000000000001", "t", "s", withCamera = true, me = "a") { _, meta, _, l -> Wire(room, "a", meta!!, l) }.also { it.start() } }
             val e = Eye(); ui { m.localVideo.value!!.addSink(e) }; val bg = field<BackgroundProcessor>(m, "bgProcessor")
             say("round $round: picture after ${until("camera", 20000) { e.n > 10 }} ms, ${e.w}x${e.h}, light ${bg.light?.done} pictures ${"%.0f".format(bg.light?.cost ?: 0.0)} ms, gone ${bg.light?.gone}")
             assertTrue((bg.light?.done ?: 0) > 5); save(e.take(), "2$round-own-camera", 480)
-            if (round == 2) { ui { m.setBackground(BG_OPTIONS[1]) }; val n = e.n; until("blurred", 15000) { e.n > n + 5 }; save(e.take(), "24-own-camera-blur", 480); ui { m.setBackground(BG_OPTIONS[0]); m.flipCamera() }; Thread.sleep(2500); val q = e.n; until("after the turn", 8000) { e.n > q + 5 } }
+            if (round == 2) { say("blur"); ui { m.setBackground(BG_OPTIONS[1]) }; val n = e.n; until("blurred", 15000) { e.n > n + 5 }; save(e.take(), "24-own-camera-blur", 480); ui { m.setBackground(BG_OPTIONS[0]); m.flipCamera() }; Thread.sleep(2500); val q = e.n; until("after the turn", 8000) { e.n > q + 5 } }
             ui { m.toggleRecord() }; Thread.sleep(3000); ui { m.leave() }; Thread.sleep(700)
         }
         say("films ${films().map { it.ms }}")

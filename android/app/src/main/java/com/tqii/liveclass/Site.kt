@@ -161,6 +161,16 @@ object Site {
     suspend fun saveGroup(id: String?, name: String, all: Boolean, members: Collection<String>) {
         Api.rpc("group_save", args("p_id" to id, "p_name" to name, "p_all_teachers" to all, "p_members" to JSONArray(members)))
     }
+    /** Every group's rule and everybody with a login, sorted into the four audiences. */
+    suspend fun groupBook(): GroupBook = JSONObject(Api.rpc("group_book")).let { o ->
+        GroupBook(
+            o.getJSONArray("rules").rows().associate { it.getString("id") to GroupRule(it.getString("audience"), it.str("gender"), it.optBoolean("everyone")) },
+            o.getJSONArray("people").rows().map { GroupPerson(it.getString("id"), it.optString("name"), it.getString("audience"), it.str("gender"), if (it.isNull("age")) null else it.optInt("age")) }
+        )
+    }
+    suspend fun saveGroupFor(id: String?, name: String, audience: String, gender: String?, everyone: Boolean, members: Collection<String>) {
+        Api.rpc("group_save_for", args("p_id" to id, "p_name" to name, "p_audience" to audience, "p_gender" to gender, "p_everyone" to everyone, "p_members" to JSONArray(members)))
+    }
     suspend fun deleteGroup(id: String) { Api.rpc("group_delete", args("p_id" to id)) }
     suspend fun members(id: String): Set<String> =
         JSONArray(Api.rest("GET", "broadcast_group_members?select=profile_id&group_id=eq.$id")).rows().map { it.getString("profile_id") }.toSet()
@@ -176,6 +186,22 @@ object Site {
             else -> return null
         }
         return JSONArray(Api.rest("GET", path)).rows().firstOrNull()
+    }
+
+    // ---------- who may enter which classes ----------
+    suspend fun watchList(): List<WatchClass> = JSONArray(Api.rpc("live_watch_list")).rows().map { o ->
+        WatchClass(o.getString("student_id"), o.optString("student_name"), o.getString("teacher_id"), o.optString("teacher_name"),
+            o.optJSONArray("class_days")?.let { a -> (0 until a.length()).map(a::getString) } ?: emptyList(), o.str("class_time")?.take(5), o.str("call_id"))
+    }
+    suspend fun accessBook(): AccessBook = JSONObject(Api.rpc("live_access_book")).let { o ->
+        AccessBook(
+            o.getJSONArray("people").rows().map { p -> AccessPerson(p.getString("id"), p.optString("name"), p.optString("kind") == "admin", p.str("gender"), p.str("teacher_id"), p.optBoolean("every"),
+                p.getJSONArray("students").let { a -> (0 until a.length()).map(a::getString) }) },
+            o.getJSONArray("classes").rows().map { c -> AccessClass(c.getString("id"), c.optString("name"), if (c.isNull("age")) null else c.optInt("age"), c.str("class_time")?.take(5), c.optString("teacher_id"), c.optString("teacher")) }
+        )
+    }
+    suspend fun saveAccess(id: String, every: Boolean, students: Collection<String>) {
+        Api.rpc("live_access_save", args("p_profile" to id, "p_every" to every, "p_students" to JSONArray(students)))
     }
 
     // ---------- supervision ----------

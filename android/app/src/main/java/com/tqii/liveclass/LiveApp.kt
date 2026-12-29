@@ -44,6 +44,8 @@ class LiveData {
     /** The website's teacher page or student panel as data. */
     var panel by mutableStateOf<JSONObject?>(null)
     var panelError by mutableStateOf(false)
+    /** Classes the main admin opened to me one by one. */
+    var watch by mutableStateOf<List<WatchClass>>(emptyList())
     val report = ReportDraft()
     var loading by mutableStateOf(true)
     var error by mutableStateOf("")
@@ -61,6 +63,7 @@ class LiveData {
             contacts = Api.contacts()
             calls = Api.recentCalls(40)
             ClassAlarm.save(me, contacts)
+            if (kind != "student") watch = Site.watchList()
             error = ""
         } catch (e: Exception) {
             e.pass()
@@ -154,7 +157,8 @@ fun LiveRoot(onLogout: () -> Unit) {
     }
 
     val logout: () -> Unit = { scope.launch { Api.logout(); onLogout() } }
-    val nav = Nav(go, back, { tab = it; stack = emptyList() }, ::call, { go(Go("chat", it.teacherId, it.studentId)) }, ::office, logout)
+    val nav = Nav(go, back, { tab = it; stack = emptyList() }, ::call, { go(Go("chat", it.teacherId, it.studentId)) }, ::office,
+        { w, call -> act.openCall(call, w.teacherId, w.studentId, "${w.teacher}, ${w.student}", outgoing = false) }, logout)
 
     val items = when (d.kind) {
         "teacher" -> listOf(
@@ -201,7 +205,7 @@ fun LiveRoot(onLogout: () -> Unit) {
 
 /** What pages may ask the app to do. */
 class Nav(val open: (Go) -> Unit, val back: () -> Unit, val tab: (String) -> Unit, val call: (Contact) -> Unit, val chat: (Contact) -> Unit,
-          val office: (camera: Boolean) -> Unit, val logout: () -> Unit)
+          val office: (camera: Boolean) -> Unit, val watch: (WatchClass, String) -> Unit, val logout: () -> Unit)
 
 @Composable
 fun BoxScope.Toast(text: String) = Text(
@@ -245,8 +249,9 @@ fun ClassTab(d: LiveData, nav: Nav, busy: String?) {
         item { Segments(listOf(L.t("myStudents"), L.t("calls")), part) { part = it } }
         if (d.loading) item { Loading() }
         else if (part == 0) {
-            if (sorted.isEmpty()) item { AppCard { Text(tr("এখনো আপনার কোনো ছাত্র নেই। অফিস ছাত্র দিলে এখানে ভিডিও কলের বোতাম আসবে।", "You have no students yet. When the office gives you a student, the video call button appears here."), color = Muted) } }
+            if (sorted.isEmpty() && d.watch.isEmpty()) item { AppCard { Text(tr("এখনো আপনার কোনো ছাত্র নেই। অফিস ছাত্র দিলে এখানে ভিডিও কলের বোতাম আসবে।", "You have no students yet. When the office gives you a student, the video call button appears here."), color = Muted) } }
             items(sorted, key = { it.teacherId + it.studentId }) { PersonCard(it, d, nav, busy, full = true) }
+            watchPart(d.watch, nav.watch)
         } else {
             if (d.calls.isEmpty()) item { AppCard { Text(L.t("none"), color = Muted) } }
             items(d.calls, key = { it.id }) { CallRow(it, d.me) }

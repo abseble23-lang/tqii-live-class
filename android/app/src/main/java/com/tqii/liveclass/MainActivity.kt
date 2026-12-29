@@ -243,7 +243,7 @@ fun LoginScreen(admin: Boolean, onDone: () -> Unit) {
                     me == null -> { Api.logout(); err = L.t("wrongLogin") }
                     !me.active -> { Api.logout(); err = L.t("disabled") }
                     admin && !me.isAdmin -> { Api.logout(); err = L.t("notAdmin") }
-                    !admin && !me.isTeacher && !me.isStudent && !me.canJoinAny -> { Api.logout(); err = L.t("notLinked") }
+                    !admin && !me.isTeacher && !me.isStudent && !me.canJoinAny && Site.watchList().isEmpty() -> { Api.logout(); err = L.t("notLinked") }
                     else -> { Push.register(); onDone() }
                 }
             } catch (e: ApiException) {

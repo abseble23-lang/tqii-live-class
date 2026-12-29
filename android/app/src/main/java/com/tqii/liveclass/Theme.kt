@@ -149,9 +149,9 @@ fun BoxScope.Watermark(alpha: Float = 0.10f, align: Alignment = Alignment.Center
 @Composable
 fun BrandHeader(
     title: String, subtitle: String? = null, onBack: (() -> Unit)? = null, above: String? = null,
-    lead: (@Composable () -> Unit)? = null, below: (@Composable ColumnScope.() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}
+    lead: (@Composable () -> Unit)? = null, below: (@Composable ColumnScope.() -> Unit)? = null, corner: Dp = 26.dp, actions: @Composable RowScope.() -> Unit = {}
 ) {
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp)).background(HeaderGradient)) {
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = corner, bottomEnd = corner)).background(HeaderGradient)) {
         Watermark()
         Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 14.dp, end = 12.dp, top = 12.dp, bottom = 16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

@@ -23,8 +23,16 @@ data class IncomingCall(
     val callId: String, val teacherId: String, val studentId: String,
     val callerName: String, val teacherName: String, val studentName: String,
     /** A call with the main admin, not a class. */
-    val office: Boolean = false
-)
+    val office: Boolean = false,
+    /** Rung again from inside the class: which ring this is, and who waits there ("teacher" or "student"). */
+    val ring: String = "", val waiting: String = ""
+) {
+    val waits: String get() = when (waiting) {
+        "teacher" -> tr("উস্তাদ ক্লাসে আপনার জন্য অপেক্ষা করছেন", "The teacher is waiting for you in class")
+        "student" -> tr("ছাত্র ক্লাসে আপনার জন্য অপেক্ষা করছে", "The student is waiting for you in class")
+        else -> ""
+    }
+}
 
 object Push {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -78,7 +86,9 @@ object Push {
 
     /** Shows the ringing, full-screen incoming call (like WhatsApp). */
     fun showIncoming(ctx: Context, c: IncomingCall) {
-        synchronized(shown) { if (!shown.add(c.callId)) return }
+        // already in this class: nothing to answer
+        if (CallManager.current?.callId == c.callId) return
+        synchronized(shown) { if (!shown.add(c.callId + "#" + c.ring)) return }
         val me = Api.me
         val other = when {
             c.office && me?.isSuper != true -> tr("প্রধান অ্যাডমিন", "Main admin")
@@ -90,7 +100,7 @@ object Push {
         fun intent(action: String) = Intent(ctx, IncomingCallActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra("action", action).putExtra("callId", c.callId).putExtra("teacherId", c.teacherId)
-            .putExtra("studentId", c.studentId).putExtra("name", other).putExtra("office", c.office)
+            .putExtra("studentId", c.studentId).putExtra("name", other).putExtra("office", c.office).putExtra("waits", c.waits)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val full = PendingIntent.getActivity(ctx, ringId(c.callId), intent("show"), flags)
         val accept = PendingIntent.getActivity(ctx, ringId(c.callId) + 1, intent("accept"), flags)
@@ -99,7 +109,7 @@ object Push {
         val n = Notification.Builder(ctx, Config.RING_CHANNEL)
             .setSmallIcon(android.R.drawable.sym_call_incoming)
             .setContentTitle(other)
-            .setContentText(if (c.office) tr("কল আসছে", "Incoming call") else L.t("incomingCall"))
+            .setContentText(c.waits.ifEmpty { if (c.office) tr("কল আসছে", "Incoming call") else L.t("incomingCall") })
             .setColor(0xFF2563EB.toInt())
             .setCategory(Notification.CATEGORY_CALL)
             .setFullScreenIntent(full, true)
@@ -112,6 +122,8 @@ object Push {
             .addAction(Notification.Action.Builder(null, L.t("accept"), accept).build())
             .build()
         val nm = ctx.getSystemService(NotificationManager::class.java)
+        // the same notice again would not wake the screen: the first one goes, this one is new
+        if (c.ring.isNotEmpty()) nm.cancel(ringId(c.callId))
         try { nm.notify(ringId(c.callId), n) } catch (e: SecurityException) { Log.w("Push", "notify", e) }
         // without notifications nothing would show the call while the app is closed, so nothing rings either
         if (nm.areNotificationsEnabled() || App.foreground) {
@@ -187,7 +199,7 @@ class PushService : FirebaseMessagingService() {
             "call" -> if (d["status"] == "ringing") Push.showIncoming(
                 applicationContext, IncomingCall(
                     d["call_id"] ?: return, d["teacher_id"] ?: return, d["student_id"] ?: return,
-                    d["caller_name"] ?: "", d["teacher_name"] ?: "", d["student_name"] ?: ""
+                    d["caller_name"] ?: "", d["teacher_name"] ?: "", d["student_name"] ?: "", ring = d["ring"] ?: "", waiting = d["waiting"] ?: ""
                 )
             )
             "call_end" -> d["call_id"]?.let { Push.cancelRing(applicationContext, it) }

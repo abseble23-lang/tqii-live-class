@@ -336,7 +336,7 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
                     } else Text(
                         when {
                             !m.connected.value -> L.t("connecting")
-                            remotes.isEmpty() -> "$elapsed · ${L.t("waitingOthers")}"
+                            remotes.isEmpty() -> "$elapsed · " + when (m.awaited) { "teacher" -> tr("উস্তাদের জন্য অপেক্ষা", "Waiting for the teacher"); "student" -> tr("ছাত্রের জন্য অপেক্ষা", "Waiting for the student"); else -> L.t("waitingOthers") }
                             else -> "$elapsed · ${remotes.size + 1} ${L.t("joined")}"
                         },
                         color = Color(0x99FFFFFF), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -353,6 +353,9 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
                 Text(if (open) tr("বই বন্ধ", "Close book") else tr("বই", "Book"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
         }
+
+        // the other one is missing while a book is open or the office looks in: a slim line, so nothing is covered
+        if (!m.awaitedHere && (remotes.isNotEmpty() || m.book.value != null || m.sharing.value)) RingLine(m, title)
 
         // stage
         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp)) {
@@ -394,7 +397,8 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
                 }
                 remotes.isEmpty() -> Box(Modifier.fillMaxSize()) {
                     TileView(local, m, Modifier.fillMaxSize())
-                    if (m.callStatus.value == "ringing") {
+                    if (m.awaited != null) RingCard(m, title, Modifier.align(Alignment.BottomCenter))
+                    else if (m.callStatus.value == "ringing") {
                         if (m.callerIsMe) RingbackTone()
                         Column(
                             Modifier.align(Alignment.Center).clip(RoundedCornerShape(20.dp)).background(Color(0xAA000000)).padding(24.dp),
@@ -620,6 +624,82 @@ private fun MenuRow(icon: ImageVector, title: String, sub: String, onClick: () -
         }
         Spacer(Modifier.width(8.dp))
         end()
+    }
+}
+
+/** Seconds since the other phone rang last, counted on screen; null while that is not known. */
+@Composable
+private fun rungAgo(m: CallManager): Int? {
+    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    // whoever answers a call is alone for a moment too, until the other one is seen
+    var alone by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(if (m.callerIsMe) 1200 else 4000); alone = true }
+    LaunchedEffect(m.rungAt.value) { while (true) { now = SystemClock.elapsedRealtime(); delay(500) } }
+    return if (m.rungAt.value == 0L || !alone) null else ((now - m.rungAt.value) / 1000).toInt().coerceAtLeast(0)
+}
+
+private fun missing(m: CallManager, name: String) = when {
+    m.awaited == "teacher" -> if (m.wasHere.value) tr("উস্তাদ এখন ক্লাসে নেই", "The teacher is not in class now") else tr("উস্তাদ এখনো ঢোকেননি", "The teacher has not joined yet")
+    m.wasHere.value -> tr("$name এখন ক্লাসে নেই", "$name is not in class now")
+    else -> tr("$name এখনো ঢোকেনি", "$name has not joined yet")
+}
+private fun ringing(m: CallManager, name: String) = if (m.awaited == "teacher") tr("উস্তাদের ফোনে রিং হচ্ছে…", "The teacher's phone is ringing…") else tr("$name-এর ফোনে রিং হচ্ছে…", "$name's phone is ringing…")
+private fun lastRing(m: CallManager, ago: Int) = when {
+    m.ringFailed.value -> tr("রিং দেওয়া গেল না, ইন্টারনেট দেখে আবার চাপুন", "Could not ring, check the internet and try again")
+    m.ringCut.value -> tr("কলটি কেটে দেওয়া হয়েছে", "The call was declined")
+    ago < 60 -> tr("শেষ রিং দেওয়া হয়েছে ${num(ago)} সেকেন্ড আগে", "Last ring $ago seconds ago")
+    else -> tr("শেষ রিং দেওয়া হয়েছে ${num(ago / 60)} মিনিট আগে", "Last ring ${ago / 60} min ago")
+}
+private fun ringWord(m: CallManager) = if (m.awaited == "teacher") tr("উস্তাদকে রিং দিন", "Ring the teacher") else tr("আবার রিং দিন", "Ring again")
+private fun waitWord(left: Int) = tr("${num(left)} সেকেন্ড পর আবার", "Again in $left s")
+
+/** I am alone in the class: who is missing, and the button that lets the other phone ring again. */
+@Composable
+fun RingCard(m: CallManager, name: String, modifier: Modifier) {
+    val ago = rungAgo(m) ?: return
+    val left = CallManager.RING_PAUSE - ago
+    val rings = left > 0 && !m.ringCut.value
+    if (rings && m.callerIsMe) RingbackTone()
+    val shape = RoundedCornerShape(24.dp)
+    Column(
+        modifier.padding(12.dp).widthIn(max = 420.dp).fillMaxWidth().clip(shape).background(Color(0xF0121F4C)).border(1.dp, Color(0x2BFFFFFF), shape).padding(horizontal = 18.dp, vertical = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(Modifier.size(if (rings) 92.dp else 66.dp), contentAlignment = Alignment.Center) {
+            if (rings) {
+                Box(Modifier.size(92.dp).border(1.5.dp, Color(0x668FB6FF), CircleShape)); Box(Modifier.size(78.dp).border(2.dp, Color(0xFF8FB6FF), CircleShape))
+            }
+            Avatar(name, if (rings) 64 else 66)
+        }
+        Spacer(Modifier.height(9.dp))
+        Text(if (rings) ringing(m, name) else missing(m, name), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = Head, lineHeight = 27.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(if (rings && !m.ringFailed.value) tr("ঢুকলেই ক্লাস শুরু হয়ে যাবে", "The class starts as soon as they join") else lastRing(m, ago), color = Sky, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Spacer(Modifier.height(13.dp))
+        RingButton(m, left, Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun RingButton(m: CallManager, left: Int, modifier: Modifier) {
+    if (left > 0) Box(modifier.heightIn(min = 46.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF263B82)).padding(horizontal = 14.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+        Text(waitWord(left), color = Color(0xFFCFDCFB), fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = Head, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    } else MainButton(ringWord(m), modifier, loading = m.ringBusy.value, icon = Icons.Rounded.NotificationsActive) { m.ringAgain() }
+}
+
+/** The same in one line above the stage. */
+@Composable
+fun RingLine(m: CallManager, name: String) {
+    val ago = rungAgo(m) ?: return
+    val left = CallManager.RING_PAUSE - ago
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        Modifier.padding(start = 10.dp, end = 10.dp, bottom = 8.dp).fillMaxWidth().clip(shape).background(Color(0x1FFFFFFF)).border(1.dp, Color(0x2BFFFFFF), shape).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(when { m.ringFailed.value || m.ringCut.value -> lastRing(m, ago); left > 0 -> ringing(m, name); else -> missing(m, name) },
+            color = Color.White, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(8.dp))
+        RingButton(m, left, Modifier)
     }
 }
 

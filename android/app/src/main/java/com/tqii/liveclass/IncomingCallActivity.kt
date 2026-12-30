@@ -79,7 +79,7 @@ class IncomingCallActivity : ComponentActivity() {
         }
         setContent {
             AppTheme {
-                IncomingScreen(name, office && Api.me?.isSuper != true, office, onAccept = { accept(teacherId, studentId, name) }, onDecline = { decline() })
+                IncomingScreen(name, office && Api.me?.isSuper != true, office, i.getStringExtra("waits") ?: "", onAccept = { accept(teacherId, studentId, name) }, onDecline = { decline() })
             }
         }
     }
@@ -110,7 +110,7 @@ class IncomingCallActivity : ComponentActivity() {
 }
 
 @Composable
-fun IncomingScreen(name: String, mainAdmin: Boolean, office: Boolean, onAccept: () -> Unit, onDecline: () -> Unit) {
+fun IncomingScreen(name: String, mainAdmin: Boolean, office: Boolean, waits: String = "", onAccept: () -> Unit, onDecline: () -> Unit) {
     val pulse = rememberInfiniteTransition(label = "pulse")
     val s by pulse.animateFloat(1f, 1.12f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "s")
     Column(
@@ -127,7 +127,9 @@ fun IncomingScreen(name: String, mainAdmin: Boolean, office: Boolean, onAccept: 
         }
         Spacer(Modifier.height(20.dp))
         Title(name, size = 26.sp, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.Center)
-        Text(if (office) tr("TQII অফিস", "TQII office") else "TQII Live Class", color = Color(0x99FFFFFF), fontSize = 14.sp)
+        if (waits.isNotEmpty()) Text(waits, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.padding(top = 12.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp)).background(Color(0x1CFFFFFF)).padding(horizontal = 18.dp, vertical = 9.dp))
+        else Text(if (office) tr("TQII অফিস", "TQII office") else "TQII Live Class", color = Color(0x99FFFFFF), fontSize = 14.sp)
         Spacer(Modifier.weight(1.2f))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {

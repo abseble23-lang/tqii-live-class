@@ -185,6 +185,57 @@ class RecTest {
         say("films ${films().map { it.ms }}"); all.forEach { it.second.run = false }; Thread.sleep(200); all.forEachIndexed { i, (m, _) -> ui { m.leave() }; say("left $i"); Thread.sleep(gap) }; Thread.sleep(5000); say("done")
     }
 
+    /** The other one is missing: the card, the button, the pause, a declined ring, and the ring on the other phone. */
+    @Test fun ringAgain() {
+        login(); val asked = java.util.concurrent.atomic.AtomicInteger(); var rung = System.currentTimeMillis(); var cut = false; var broken = false
+        val srv = java.net.ServerSocket(8099, 50, java.net.InetAddress.getByName("127.0.0.1"))
+        kotlin.concurrent.thread(isDaemon = true) { while (!srv.isClosed) try { srv.accept().use { c ->
+            val i = c.getInputStream(); val h = StringBuilder(); while (!h.endsWith("\r\n\r\n")) { val x = i.read(); if (x < 0) break; h.append(x.toChar()) }
+            val n = Regex("(?i)content-length: (\\d+)").find(h)?.groupValues?.get(1)?.toInt() ?: 0; val b = ByteArray(n); var at = 0; while (at < n) at += i.read(b, at, n - at)
+            val ago = ((System.currentTimeMillis() - rung) / 1000).toInt()
+            val out = when { h.contains("live_heartbeat") -> JSONObject().put("ok", true).put("status", "ringing").put("rung", ago).put("cut", cut).toString()
+                h.contains("live_ring_again") && broken -> "x"
+                h.contains("live_ring_again") -> { say("asked to ring " + String(b)); if (ago < 30) JSONObject().put("ok", false).put("wait", 30 - ago).toString() else { asked.incrementAndGet(); rung = System.currentTimeMillis(); cut = false; JSONObject().put("ok", true).put("status", "ringing").put("wait", 30).toString() } }
+                else -> "{}" }.toByteArray()
+            c.getOutputStream().apply { write("HTTP/1.1 ${if (broken && h.contains("live_ring_again")) "500 No" else "200 OK"}\r\nContent-Length: ${out.size}\r\nConnection: close\r\n\r\n".toByteArray()); write(out); flush() }
+        } } catch (e: Exception) { say("server $e") } }
+        fun has(t: String) = nodes().any { it.text?.toString()?.contains(t) == true }
+        val room = Room()
+        fun person(uid: String, me: Me) = ui { Api.me = me; val m = CallManager(ctx, "00000000-0000-4000-8000-000000000001", "t", "s", withCamera = false, me = uid) { _, meta, _, l -> Wire(room, uid, meta!!, l) }; m.start(); val p = Cam(m, factory(m), "cam-$uid", if (uid == "a") "a.jpg" else "b.jpg", true); m.localVideo.value = p.track; m.camOn.value = true; m to p }
+        val teacher = Me("a", "উস্তাদ", "teacher", true, "t", null, false); val student = Me("m", "আব্দুল্লাহ", "student", true, null, "s", false)
+        val (a, camA) = person("a", teacher); a.callerIsMe = true; CallManager.current = a; var who by mutableStateOf(a)
+        ActivityScenario.launch(ComponentActivity::class.java).use { act ->
+            act.onActivity { it.setContent { AppTheme { key(who) { CallScreen(who, if (who.isTeacher) "আব্দুল্লাহ" else "উস্তাদ আব্দুল করিম", {}, {}) } } } }
+            until("ringing now", 15000) { has("আব্দুল্লাহ-এর ফোনে রিং হচ্ছে") }; assertTrue(has("সেকেন্ড পর আবার")); assertNull(find("আবার রিং দিন")); shot("draw-ring-1-now")
+            until("the button", 40000) { find("আবার রিং দিন") != null }; assertTrue(has("আব্দুল্লাহ এখনো ঢোকেনি")); shot("draw-ring-2-button")
+            broken = true; tap("আবার রিং দিন"); until("says it failed", 8000) { has("রিং দেওয়া গেল না") }; shot("draw-ring-3-failed"); broken = false
+            tap("আবার রিং দিন"); until("rings again", 8000) { has("আব্দুল্লাহ-এর ফোনে রিং হচ্ছে") }; assertEquals(1, asked.get()); assertNull(find("আবার রিং দিন"))
+            cut = true; until("declined", 20000) { has("কলটি কেটে দেওয়া হয়েছে") }; shot("draw-ring-4-cut")
+            until("the button after a cut", 40000) { find("আবার রিং দিন") != null }
+            // a book is open: a slim line above it, nothing covered
+            page(); kotlinx.coroutines.MainScope().launch { a.openBook(Book("k", "নমুনা বই", "", "testv"), 1) }; until("book", 20000) { find("কলম") != null }; Thread.sleep(1500); until("line", 9000) { find("আবার রিং দিন") != null }; shot("draw-ring-5-book")
+            tap("আবার রিং দিন"); until("asked twice", 8000) { asked.get() == 2 }; Thread.sleep(1200); shot("draw-ring-6-book-rings")
+            // the student comes: all of it goes away
+            val (m, camM) = person("m", student); until("met", 60000) { a.peers.size == 1 && m.peers.size == 1 && a.peers.values.all { it.conn.value == "connected" } }; Thread.sleep(5000)
+            assertTrue("gone", !has("রিং")); shot("draw-ring-7-met"); ui { a.stopShare() }
+            // the teacher goes, the student stays
+            ui { a.leave() }; rung = System.currentTimeMillis() - 300_000; CallManager.current = m; who = m; until("student's button", 40000) { find("উস্তাদকে রিং দিন") != null }; assertTrue(has("উস্তাদ এখন ক্লাসে নেই")); assertTrue(has("মিনিট আগে")); shot("draw-ring-8-student")
+            // the other phone: the first ring, the same ring told twice, the next ring
+            fun ring(n: String, by: String) = ui { Push.showIncoming(ctx, IncomingCall("00000000-0000-4000-8000-000000000001", "t", "s", "", "উস্তাদ আব্দুল করিম", "আব্দুল্লাহ", ring = n, waiting = by)) }
+            ring("8", "teacher"); Thread.sleep(1500); assertNull("in this class already: silent", Ringer.callId)
+            CallManager.current = null
+            ring("", ""); until("incoming", 9000) { find("ধরুন") != null }; assertEquals("00000000-0000-4000-8000-000000000001", Ringer.callId); assertTrue(!has("অপেক্ষা করছেন"))
+            ui { Push.cancelRing(ctx, "00000000-0000-4000-8000-000000000001") }; until("quiet", 9000) { find("ধরুন") == null }; assertNull(Ringer.callId)
+            ring("", ""); Thread.sleep(1500); assertNull("told twice, rings once", Ringer.callId)
+            ring("1", "teacher"); until("rings again", 9000) { has("উস্তাদ ক্লাসে আপনার জন্য অপেক্ষা করছেন") && find("ধরুন") != null }; assertEquals("00000000-0000-4000-8000-000000000001", Ringer.callId); Thread.sleep(700); shot("draw-ring-9-phone")
+            ring("2", "teacher"); Thread.sleep(2500); assertNotNull(find("ধরুন")); assertEquals("00000000-0000-4000-8000-000000000001", Ringer.callId)
+            say("notices " + ctx.getSystemService(android.app.NotificationManager::class.java).activeNotifications.count { it.notification.category == android.app.Notification.CATEGORY_CALL })
+            ui { Push.cancelRing(ctx, "00000000-0000-4000-8000-000000000001") }; Thread.sleep(1500)
+            camM.run = false; Thread.sleep(200); ui { m.leave() }
+        }
+        camA.run = false; srv.close(); Thread.sleep(1500); say("done")
+    }
+
     private fun page(): File { val d = android.graphics.pdf.PdfDocument(); for (i in 1..3) { val g = d.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(500, 700, i).create()); val c = g.canvas; val t = Paint().apply { textSize = 34f; color = 0xFF16244A.toInt() }
         c.drawText("Page $i", 200f, 70f, t); val l = Paint().apply { color = 0xFFB9C3DA.toInt(); strokeWidth = 5f }; for (y in 130..640 step 46) c.drawLine(50f, y.toFloat(), 450f, y.toFloat(), l); d.finishPage(g) }
         return File(File(ctx.cacheDir, "books").apply { mkdirs() }, "testv.pdf").also { f -> f.outputStream().use { d.writeTo(it) }; d.close() } }

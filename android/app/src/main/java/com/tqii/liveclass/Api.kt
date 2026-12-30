@@ -238,6 +238,8 @@ object Api {
 
     /** Returns {ok, status: ringing|active|ended|missed|declined|cancelled|full, role} */
     suspend fun heartbeat(callId: String): JSONObject = JSONObject(rpc("live_heartbeat", JSONObject().put("p_call", callId)))
+    /** Lets the other phone of this class ring once more: {ok, status, wait: seconds until the next ring}. */
+    suspend fun ringAgain(callId: String): JSONObject = JSONObject(rpc("live_ring_again", JSONObject().put("p_call", callId)))
     suspend fun leaveCall(callId: String) { rpc("live_leave", JSONObject().put("p_call", callId)) }
     suspend fun rejectCall(callId: String) { rpc("live_reject", JSONObject().put("p_call", callId)) }
     suspend fun endCall(callId: String) { rpc("live_end_call", JSONObject().put("p_call", callId)) }

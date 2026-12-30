@@ -83,7 +83,11 @@ class CallManager(
     private val line: (String, JSONObject?, List<PgListen>, RtChannel.Listener) -> CallLine = ::RtChannel,
 ) : RtChannel.Listener {
 
-    companion object { var current: CallManager? = null }
+    companion object {
+        var current: CallManager? = null
+        /** seconds between two rings */
+        const val RING_PAUSE = 30
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     val myId: String = me ?: Api.userId ?: ""
@@ -93,6 +97,32 @@ class CallManager(
     /** what the server says about this call: ringing | active | ended | missed | declined | cancelled | full */
     val callStatus = mutableStateOf("ringing")
     var callerIsMe = false
+    // ---- ringing again: only in a class, for its teacher and its student ----
+    /** who should be here besides me: "teacher", "student", or nobody to ring for */
+    val awaited: String? = if (office) null else if (isTeacher) "student" else if (isStudent) "teacher" else null
+    /** when the other phone rang last (elapsedRealtime); 0: not known yet */
+    val rungAt = mutableStateOf(0L)
+    val ringCut = mutableStateOf(false)
+    val ringBusy = mutableStateOf(false)
+    val ringFailed = mutableStateOf(false)
+    /** the other one has been in this class and is gone now */
+    val wasHere = mutableStateOf(false)
+    val awaitedHere: Boolean get() = awaited == null || peers.values.any { it.role.value == awaited }
+    private fun rung(ago: Int, cut: Boolean) { rungAt.value = SystemClock.elapsedRealtime() - ago.coerceAtLeast(0) * 1000L; ringCut.value = cut }
+
+    fun ringAgain() {
+        if (ringBusy.value) return
+        ringBusy.value = true; ringFailed.value = false
+        scope.launch {
+            try {
+                val r = Api.ringAgain(callId)
+                if (r.has("wait")) { rung(RING_PAUSE - r.optInt("wait"), !r.optBoolean("ok") && ringCut.value); if (r.optBoolean("ok")) callerIsMe = true }
+                else r.optString("status").takeIf { it.isNotBlank() }?.let { onServerStatus(it) }
+                Diag.log("ring again: ok ${r.optBoolean("ok")} wait ${r.optInt("wait")}")
+            } catch (e: Exception) { Log.w("Call", "ring again", e); ringFailed.value = true }
+            ringBusy.value = false
+        }
+    }
     val canEndAll: Boolean get() = if (office) meet && Api.me?.isSuper == true else isTeacher || Api.me?.canJoinAny == true
 
     // ---- UI state ----
@@ -240,6 +270,7 @@ class CallManager(
                         val r = if (office) Site.heartbeat(callId) else Api.heartbeat(callId)
                         val st = r.optString("status")
                         if (st.isNotBlank()) onServerStatus(st)
+                        if (r.has("rung") && !ringBusy.value) rung(r.optInt("rung"), r.optBoolean("cut"))
                     } catch (e: Exception) { Log.w("Call", "heartbeat", e) }
                     delay(12_000)
                 }
@@ -627,7 +658,7 @@ class CallManager(
                 // their offer can be here before their name is in the list
                 if (SystemClock.elapsedRealtime() - (made[uid] ?: 0L) > 5000) closePc(uid)
                 val p = peers.getOrPut(uid) { PeerState(uid, nm, "") }
-                p.name.value = nm; p.role.value = meta.optString("role")
+                p.name.value = nm; p.role.value = meta.optString("role"); if (p.role.value == awaited) wasHere.value = true
                 names[uid] = nm
                 retries[uid] = 0
                 early.remove(uid)?.let { onBroadcast("state", it) }

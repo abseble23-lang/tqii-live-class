@@ -402,6 +402,7 @@ fun BookStage(b: BookBoard, modifier: Modifier, back: Int = 0) {
 }
 
 /** Someone else shows the page: my pen goes over their picture ([pic]: its width and height). The line is seen here at once; they draw it into the page, and so it comes back to everyone. */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class) // historical: the points between two pictures of the screen
 @Composable
 fun DrawOver(page: String, me: String, pic: Pair<Int, Int>, modifier: Modifier, send: (JSONObject) -> Unit) {
     val scope = rememberCoroutineScope()

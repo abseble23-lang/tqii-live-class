@@ -190,6 +190,7 @@ class RecTest {
         return File(File(ctx.cacheDir, "books").apply { mkdirs() }, "testv.pdf").also { f -> f.outputStream().use { d.writeTo(it) }; d.close() } }
     private fun red(c: Int) = Color.red(c) > 150 && Color.green(c) < 110 && Color.blue(c) < 120
     private fun redNear(b: Bitmap, x: Int, y: Int) = (-14..14).any { dy -> (-14..14).any { dx -> red(b.getPixel((x + dx).coerceIn(0, b.width - 1), (y + dy).coerceIn(0, b.height - 1))) } }
+    private fun resize(m: CallManager, w: Int, h: Int) = field<org.webrtc.VideoSource>(m, "screenSource").adaptOutputFormat(w, h, 30)
     private fun screen() = ins.uiAutomation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
     private fun lines(b: BookBoard) = field<Map<Int, List<PenLine>>>(b, "marks")[b.page].orEmpty()
     /** One shows a book, the other draws on it: both see the line, at the spot that was touched, also when the page is enlarged. */
@@ -202,14 +203,16 @@ class RecTest {
             shot("draw-1-before"); tap("দাগ টানুন"); Thread.sleep(500)
             val r = Rect(); find("দাগ টানুন")!!.getBoundsInScreen(r); val W = ctx.resources.displayMetrics.widthPixels; val y = r.top - ctx.resources.displayMetrics.heightPixels * 3 / 10; val x0 = W * 35 / 100; val x1 = W * 65 / 100
             fun line(n: String, y: Int) { val had = lines(b).size; sh("input swipe $x0 $y $x1 ${y + 40} 700"); shot("draw-$n-at-once"); until("line $n", 8000) { lines(b).size == had + 1 }; Thread.sleep(4500); val l = lines(b).last(); val s = screen(); save(s, "draw-$n-come-back")
-                say("line $n ${l.p.size} points ${l.p.first()} to ${l.p.last()}"); val on = (0..6).count { redNear(s, x0 + (x1 - x0) * it / 6, y + 40 * it / 6) }; say("line $n red at $on of 7 touched spots"); assertTrue("spots $on", on >= 6) }
+                say("line $n ${l.p.size} points ${l.p.first()} to ${l.p.last()}"); assertTrue("the end of the line", redNear(s, x1, y + 40)); val on = (0..6).count { redNear(s, x0 + (x1 - x0) * it / 6, y + 40 * it / 6) }; say("line $n red at $on of 7 touched spots"); assertTrue("spots $on", on >= 6) }
             line("2", y); val one = lines(b).last(); assertEquals(1f, one.p.first().first + one.p.last().first, .05f)
             ui { b.zoom(2f) }; Thread.sleep(4000); line("3-large", y + 90); val two = lines(b).last(); assertEquals((one.p.last().first - one.p.first().first) / 2, two.p.last().first - two.p.first().first, .04f)
-            ui { b.zoom(1f) }
+            ui { b.zoom(1f) }; Thread.sleep(1500)
+            val had = lines(b).size; val sc2 = Thread { sh("input swipe $x0 ${y - 60} $x1 ${y - 60} 2500") }.also { it.start() }; Thread.sleep(900); resize(m, 700, 990); Thread.sleep(700); resize(m, 1018, 1440); sc2.join(); Thread.sleep(4000)
+            say("line while the picture changes ${lines(b).last().p.first()} to ${lines(b).last().p.last()}"); assertEquals(had + 1, lines(b).size); assertEquals(one.p.last().first, lines(b).last().p.last().first, .05f)
             // a line as the website sends it, and odd things
             val w = room.on["a"]!!; w.broadcast("mark", JSONObject("""{"from":"w","to":"m","id":"w:x1","p":[[0.2,0.15],[0.5,0.2],[0.8,0.15]]}""")); w.broadcast("mark", JSONObject("""{"to":"m","id":5,"p":"no"}""")); w.broadcast("mark", JSONObject("""{"to":"z","id":"n","p":[[0,0]]}""")); w.broadcast("mark", JSONObject("""{"to":"m","id":"q","p":[["a",1],[1]]}"""))
-            Thread.sleep(1500); assertEquals(3, lines(b).size); assertEquals(3, lines(b).last().p.size)
-            who = m; Thread.sleep(4000); shot("draw-4-who-shows"); tap("কলম"); Thread.sleep(400); val g = Rect(); find("কলম")!!.getBoundsInScreen(g); sh("input swipe $x0 ${g.top - 500} $x1 ${g.top - 460} 500"); Thread.sleep(800); assertEquals(4, lines(b).size); shot("draw-5-both")
+            Thread.sleep(1500); assertEquals(4, lines(b).size); assertEquals(3, lines(b).last().p.size)
+            who = m; Thread.sleep(4000); shot("draw-4-who-shows"); tap("কলম"); Thread.sleep(400); val g = Rect(); find("কলম")!!.getBoundsInScreen(g); val H = ctx.resources.displayMetrics.heightPixels; sh("input swipe $x0 ${g.top - H * 30 / 100} $x1 ${g.top - H * 28 / 100} 500"); Thread.sleep(800); assertEquals(5, lines(b).size); shot("draw-5-both")
             who = a; Thread.sleep(4000); tap("দাগ মুছুন"); until("wiped", 5000) { lines(b).isEmpty() }; Thread.sleep(3000); shot("draw-6-wiped")
             // someone with an older app shows a book: no pen
             ui { a.peers["m"]!!.book.value = BookAt("k", 1, "নমুনা বই") }; Thread.sleep(1200); assertNull(find("দাগ টানুন"))

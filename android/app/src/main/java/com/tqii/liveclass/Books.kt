@@ -408,18 +408,20 @@ fun DrawOver(page: String, me: String, pic: Pair<Int, Int>, modifier: Modifier, 
     var lines by remember(page) { mutableStateOf(emptyList<PenLine>()) }
     val hand = remember(page) { Hand(me, scope, send) }
     androidx.compose.runtime.DisposableEffect(hand) { onDispose { hand.up() } }
-    androidx.compose.foundation.Canvas(modifier.pointerInput(page, pic) {
+    val now = androidx.compose.runtime.rememberUpdatedState(pic) // the call changes the picture's size at any moment; a line under the finger goes on
+    androidx.compose.foundation.Canvas(modifier.pointerInput(page) {
         awaitEachGesture {
-            val r = Marks.whole(size.width.toFloat(), size.height.toFloat(), pic.first.toFloat(), pic.second.toFloat())
-            fun at(o: androidx.compose.ui.geometry.Offset) = (o.x - r[0]) / r[2] to (o.y - r[1]) / r[3]
+            fun at(o: androidx.compose.ui.geometry.Offset): Pair<Float, Float> { val r = Marks.whole(size.width.toFloat(), size.height.toFloat(), now.value.first.toFloat(), now.value.second.toFloat()); return (o.x - r[0]) / r[2] to (o.y - r[1]) / r[3] }
             val d = awaitFirstDown(); d.consume(); val p = at(d.position)
             if (p.first !in 0f..1f || p.second !in 0f..1f) return@awaitEachGesture
             val id = hand.down(p); lines = Marks.drawOn(lines, id, listOf(p))
             try {
                 while (true) {
                     val c = awaitPointerEvent().changes.firstOrNull { it.id == d.id } ?: break
+                    // a fast finger: also the points between two pictures of the screen, and the one where it is lifted
+                    val q = (c.historical.map { it.position } + c.position).map { o -> at(o).let { it.first.coerceIn(0f, 1f) to it.second.coerceIn(0f, 1f) } }
+                    q.forEach(hand::move); lines = Marks.drawOn(lines, id, q)
                     if (!c.pressed) break
-                    if (c.positionChanged()) { val q = at(c.position).let { it.first.coerceIn(0f, 1f) to it.second.coerceIn(0f, 1f) }; hand.move(q); lines = Marks.drawOn(lines, id, listOf(q)) }
                     c.consume()
                 }
             } finally { hand.up(); scope.launch { delay(1500); lines = lines.filter { it.id != id } } } // by then it has come back with their picture

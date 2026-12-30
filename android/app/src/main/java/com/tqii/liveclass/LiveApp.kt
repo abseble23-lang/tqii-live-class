@@ -184,6 +184,7 @@ fun LiveRoot(onLogout: () -> Unit) {
                 "office" -> OfficeChat(Api.userId ?: "", "", d.kind, back) { office(it) }
                 "group" -> d.talk.groups.firstOrNull { it.optString("id") == p.id }.let { g -> GroupChat(p.id, g?.optString("name") ?: "", g?.optInt("members") ?: 0, back) }
                 "feedback" -> FeedbackPage(d, nav)
+                "card" -> CardPage(d, nav)
                 "mybook" -> BookReader(d.contacts.firstOrNull { it.studentId == d.me?.studentId }, back)
                 else -> TeacherPage(p.kind, d, nav)
             }
@@ -412,12 +413,14 @@ fun ProfileTab(d: LiveData, nav: Nav) {
     val p = d.panel
     val count = p?.optInt("studentsCount") ?: 0
     Column(Modifier.fillMaxSize().background(Mist)) {
-        BrandHeader((p?.str("honor")?.plus(" ") ?: "") + (d.me?.name ?: ""), when (d.kind) {
+        val own = p?.optJSONObject("mine") != null
+        BrandHeader(ownName(d, (p?.str("honor")?.plus(" ") ?: "") + (d.me?.name ?: "")), when (d.kind) {
             "teacher" -> L.t("teacher") + if (count > 0) ", " + num(count) + tr(" জন শিক্ষার্থী", " students") else ""
             "student" -> L.t("student"); else -> L.t("admins")
-        }, lead = { InitialAvatar(d.me?.name ?: "", 52.dp) }, actions = { Logo(38.dp) })
+        }, lead = { OwnFace(d, d.me?.name ?: "", 52.dp, if (own) ({ nav.open(Go("card")) }) else null) }, actions = { Logo(38.dp) })
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
             FullScreenBanner()
+            if (own) SettingRow(Icons.Rounded.Person, tr("আমার প্রোফাইল", "My profile")) { nav.open(Go("card")) }
             if (d.kind == "teacher") {
                 SettingRow(Icons.Rounded.Alarm, tr("ক্লাসের অ্যালার্ম", "Class alarm")) { nav.open(Go("alarms")) }
                 SettingRow(Icons.Rounded.CalendarMonth, tr("আমার সাপ্তাহিক রুটিন", "My weekly routine")) { nav.open(Go("routine")) }

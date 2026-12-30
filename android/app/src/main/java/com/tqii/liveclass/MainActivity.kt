@@ -364,6 +364,10 @@ fun Inbox(onCall: (type: String, record: JSONObject) -> Unit) {
             override fun onBroadcast(event: String, payload: JSONObject) {
                 when (event) {
                     "office_call" -> Push.showIncoming(ctx, IncomingCall(payload.optString("call_id"), "", "", payload.optString("name"), "", "", office = true))
+                    "class_ring" -> {
+                        val t = payload.optString("teacher_name"); val s = payload.optString("student_name"); val by = payload.optString("waiting")
+                        Push.showIncoming(ctx, IncomingCall(payload.optString("call_id"), payload.optString("teacher_id"), payload.optString("student_id"), if (by == "student") s else t, t, s, ring = payload.optString("ring"), waiting = by))
+                    }
                     "office_call_end" -> { Push.cancelRing(ctx, payload.optString("call_id")); Live.office++ }
                     "office_message" -> Live.office++
                     "group_post" -> Live.group++

@@ -82,7 +82,7 @@ private fun StudentHome(d: LiveData, nav: Nav, busy: String?) {
     val c = d.contacts.firstOrNull { it.studentId == d.me?.studentId }
     val live = c?.let { x -> d.active.firstOrNull { it.teacherId == x.teacherId && it.studentId == x.studentId } }
     Column(Modifier.fillMaxSize().background(Mist)) {
-        BrandHeader(d.me?.name ?: "", p?.str("course"), above = L.t("hello"), actions = { LangSwitch(dark = true); HeadButton(Icons.AutoMirrored.Rounded.Logout, L.t("logout"), nav.logout) })
+        BrandHeader(ownName(d, d.me?.name ?: ""), p?.str("course"), above = L.t("hello"), lead = if (p?.optJSONObject("mine") != null) ({ OwnFace(d, d.me?.name ?: "", 44.dp) { nav.open(Go("card")) } }) else null, lines = 2, actions = { LangSwitch(dark = true); HeadButton(Icons.AutoMirrored.Rounded.Logout, L.t("logout"), nav.logout) })
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
             FullScreenBanner()
             if (d.error.isNotEmpty()) Note(d.error, Tone.BAD)

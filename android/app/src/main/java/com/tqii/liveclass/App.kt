@@ -25,6 +25,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        Fall.init(this)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(a: android.app.Activity) { started++; foreground = started > 0 }
             override fun onActivityStopped(a: android.app.Activity) { started--; foreground = started > 0 }

@@ -72,10 +72,10 @@ import org.webrtc.SurfaceTextureHelper
 import java.io.File
 
 data class Book(val key: String, val title: String, val cover: String, val v: String)
-/** An open book and its page, as the two sides tell each other. */
-data class BookAt(val key: String, val page: Int, val title: String) {
-    fun json(): JSONObject = JSONObject().put("k", key).put("p", page).put("t", title)
-    companion object { fun of(o: JSONObject?): BookAt? = o?.str("k")?.let { BookAt(it, o.optInt("p", 1), o.optString("t")) } }
+/** An open book and its page, as the two sides tell each other. [draw]: the others may draw on this page too. */
+data class BookAt(val key: String, val page: Int, val title: String, val draw: Boolean = false) {
+    fun json(): JSONObject = JSONObject().put("k", key).put("p", page).put("t", title).apply { if (draw) put("d", 1) }
+    companion object { fun of(o: JSONObject?): BookAt? = o?.str("k")?.let { BookAt(it, o.optInt("p", 1), o.optString("t"), o.optInt("d") == 1) } }
 }
 
 /** The books of the TQII book store. A new file in the store is a new "v", so nobody needs an app update for it. */
@@ -159,7 +159,9 @@ class BookBoard private constructor(val book: Book, private val fd: ParcelFileDe
     private var sent: PageView? = null
     private var fw = 1f; private var fh = 1f // the room on this screen
     private val ready = LinkedHashMap<Int, Bitmap>()
-    @Volatile private var marks: Map<Int, List<List<Pair<Float, Float>>>> = emptyMap()
+    @Volatile private var marks: Map<Int, List<PenLine>> = emptyMap()
+    private var mine = 0 // my line, counted
+    private val began = LinkedHashMap<String, Int>() // on which page a line of the others began
     @Volatile private var finger: Pair<Float, Float>? = null
     private var fingerAt = 0L
 
@@ -225,7 +227,7 @@ class BookBoard private constructor(val book: Book, private val fd: ParcelFileDe
     }
     /** A second finger came down: what the first one began was no pointing and no line. */
     fun undo() {
-        if (pen) marks[page]?.let { marks = marks + (page to it.dropLast(1)) }
+        if (pen) marks[page]?.let { l -> marks = marks + (page to l.filter { it.id != "me:$mine" }) }
         finger = null; changed()
     }
     /** A light picture of this page, to send along with a question. */
@@ -239,12 +241,22 @@ class BookBoard private constructor(val book: Book, private val fd: ParcelFileDe
     fun touch(first: Boolean, x: Float, y: Float) {
         val p = x.coerceIn(0f, 1f) to y.coerceIn(0f, 1f)
         if (pen) {
-            val all = marks[page].orEmpty()
-            marks = marks + (page to (if (first || all.isEmpty()) all + listOf(listOf(p)) else all.dropLast(1) + listOf(all.last() + p)))
+            if (first) mine++
+            marks = marks + (page to Marks.drawOn(marks[page].orEmpty(), "me:$mine", listOf(p)))
         } else { finger = p; fingerAt = System.currentTimeMillis() }
         changed()
     }
     fun wipe() { marks = marks - page; changed() }
+    /** Someone who looks on draws, or wipes. A line that began before the page was turned ends there. */
+    fun theirs(o: JSONObject) {
+        if (o.opt("wipe") == true) return wipe()
+        val l = Marks.read(o) ?: return
+        val on = began.getOrPut(l.id) { page }; if (began.size > 400) began.remove(began.keys.first())
+        if (on != page) return
+        val v = sent ?: Zoom.follow(view, null, null)
+        marks = marks + (page to Marks.drawOn(marks[page].orEmpty(), l.id, l.p.map { Marks.onPage(v, it) }))
+        changed()
+    }
 
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFDC1F2E.toInt(); style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2563EB.toInt(); style = Paint.Style.STROKE }
@@ -263,8 +275,8 @@ class BookBoard private constructor(val book: Book, private val fd: ParcelFileDe
         line.strokeWidth = w * 0.007f; ring.strokeWidth = w * 0.005f
         for (m in marks[page].orEmpty()) {
             val path = Path()
-            m.forEachIndexed { i, (x, y) -> if (i == 0) path.moveTo(left + x * w, top + y * h) else path.lineTo(left + x * w, top + y * h) }
-            if (m.size == 1) path.lineTo(left + m[0].first * w + 0.1f, top + m[0].second * h)
+            m.p.forEachIndexed { i, (x, y) -> if (i == 0) path.moveTo(left + x * w, top + y * h) else path.lineTo(left + x * w, top + y * h) }
+            if (m.p.size == 1) path.lineTo(left + m.p[0].first * w + 0.1f, top + m.p[0].second * h)
             c.drawPath(path, line)
         }
         finger?.let { (x, y) -> val r = w * 0.034f / kotlin.math.sqrt(v.k); ring.strokeWidth = r * 0.15f; c.drawCircle(left + x * w, top + y * h, r, glow); c.drawCircle(left + x * w, top + y * h, r, ring) }
@@ -387,6 +399,55 @@ fun BookStage(b: BookBoard, modifier: Modifier, back: Int = 0) {
         }
     }
     jump?.let { v -> JumpDialog(v, b.pages, { jump = it }) { n -> jump = null; if (n != null) go(n) } }
+}
+
+/** Someone else shows the page: my pen goes over their picture ([pic]: its width and height). The line is seen here at once; they draw it into the page, and so it comes back to everyone. */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class) // historical: the points between two pictures of the screen
+@Composable
+fun DrawOver(page: String, me: String, pic: Pair<Int, Int>, modifier: Modifier, send: (JSONObject) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var lines by remember(page) { mutableStateOf(emptyList<PenLine>()) }
+    val hand = remember(page) { Hand(me, scope, send) }
+    androidx.compose.runtime.DisposableEffect(hand) { onDispose { hand.up() } }
+    val now = androidx.compose.runtime.rememberUpdatedState(pic) // the call changes the picture's size at any moment; a line under the finger goes on
+    androidx.compose.foundation.Canvas(modifier.pointerInput(page) {
+        awaitEachGesture {
+            fun at(o: androidx.compose.ui.geometry.Offset): Pair<Float, Float> { val r = Marks.whole(size.width.toFloat(), size.height.toFloat(), now.value.first.toFloat(), now.value.second.toFloat()); return (o.x - r[0]) / r[2] to (o.y - r[1]) / r[3] }
+            val d = awaitFirstDown(); d.consume(); val p = at(d.position)
+            if (p.first !in 0f..1f || p.second !in 0f..1f) return@awaitEachGesture
+            val id = hand.down(p); lines = Marks.drawOn(lines, id, listOf(p))
+            try {
+                while (true) {
+                    val c = awaitPointerEvent().changes.firstOrNull { it.id == d.id } ?: break
+                    // a fast finger: also the points between two pictures of the screen, and the one where it is lifted
+                    val q = (c.historical.map { it.position } + c.position).map { o -> at(o).let { it.first.coerceIn(0f, 1f) to it.second.coerceIn(0f, 1f) } }
+                    q.forEach(hand::move); lines = Marks.drawOn(lines, id, q)
+                    if (!c.pressed) break
+                    c.consume()
+                }
+            } finally { hand.up(); scope.launch { delay(1500); lines = lines.filter { it.id != id } } } // by then it has come back with their picture
+        }
+    }) {
+        val r = Marks.whole(size.width, size.height, pic.first.toFloat(), pic.second.toFloat())
+        for (l in lines) {
+            val path = androidx.compose.ui.graphics.Path()
+            l.p.forEachIndexed { i, (x, y) -> if (i == 0) path.moveTo(r[0] + x * r[2], r[1] + y * r[3]) else path.lineTo(r[0] + x * r[2], r[1] + y * r[3]) }
+            if (l.p.size == 1) path.lineTo(r[0] + l.p[0].first * r[2] + 0.1f, r[1] + l.p[0].second * r[3])
+            drawPath(path, Color(0xFFDC1F2E), style = androidx.compose.ui.graphics.drawscope.Stroke(r[2] * 0.007f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+    }
+}
+
+/** The buttons under a page that someone else shows. */
+@Composable
+fun DrawTools(pen: Boolean, onPen: () -> Unit, onWipe: () -> Unit) = Row(Modifier.fillMaxWidth().background(Navy).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    @Composable fun one(icon: ImageVector, text: String, back: Color, front: Color, run: () -> Unit) =
+        Row(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(13.dp)).background(back).clickable(onClick = run), Arrangement.Center, Alignment.CenterVertically) {
+            Icon(icon, null, tint = front, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(7.dp))
+            Text(text, color = front, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+        }
+    one(Icons.Rounded.Edit, tr("দাগ টানুন", "Draw"), if (pen) Color(0xFFFDE047) else BlueDeep, if (pen) Ink else Color.White, onPen)
+    one(Eraser, tr("দাগ মুছুন", "Clear marks"), Navy3, Color.White, onWipe)
 }
 
 /** The list of books. [at] is the page open right now on the other side, or where this student stopped last time. */

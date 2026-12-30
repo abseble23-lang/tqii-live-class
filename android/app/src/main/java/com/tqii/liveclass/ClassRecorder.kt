@@ -102,7 +102,7 @@ class ClassRecorder(private val ctx: Context, private val shared: EglBase.Contex
                 frames!!.drawFrame(f, drawer!!, m, 0, 0, pw, ph)
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0); got = true
                 note(1, from)
-            } catch (e: Exception) { Log.w("Recorder", "copy", e) } finally { f.release() }
+            } catch (e: Throwable) { Log.w("Recorder", "copy", e) } finally { f.release() }
         }
         fun close() { shut = true; wait.getAndSet(null)?.release(); fb?.release(); fb = null }
     }
@@ -195,13 +195,15 @@ class ClassRecorder(private val ctx: Context, private val shared: EglBase.Contex
         if (dead || t in sinks) return
         val v = Voice(); others[t] = v
         val s = object : AudioTrackSink {
-            var a = ShortArray(0)
+            var a = ShortArray(0); var odd = false
             override fun onData(b: ByteBuffer, bits: Int, rate: Int, channels: Int, n: Int, at: Long) {
-                if (bits != 16) return
+                if (bits != 16 || dead) return
+                try {
                 if (a.size < n) a = ShortArray(n)
                 val x = b.duplicate().order(ByteOrder.nativeOrder()); x.rewind(); val q = x.asShortBuffer()
                 for (i in 0 until n) { var m = 0; for (c in 0 until channels) m += q.get(i * channels + c); a[i] = (m / channels).toShort() }
                 v.push(a, n, rate)
+                } catch (e: Throwable) { if (!odd) { odd = true; Log.w("Recorder", "voice", e); Diag.log("recorder voice: ${e.javaClass.simpleName}") } }
             }
         }
         try { t.addSink(s); sinks[t] = s } catch (e: Exception) { Log.w("Recorder", "voice", e); others.remove(t) }

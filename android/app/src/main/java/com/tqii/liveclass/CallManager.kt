@@ -83,7 +83,11 @@ class CallManager(
     private val line: (String, JSONObject?, List<PgListen>, RtChannel.Listener) -> CallLine = ::RtChannel,
 ) : RtChannel.Listener {
 
-    companion object { var current: CallManager? = null }
+    companion object {
+        var current: CallManager? = null
+        /** seconds between two rings */
+        const val RING_PAUSE = 30
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     val myId: String = me ?: Api.userId ?: ""
@@ -93,6 +97,32 @@ class CallManager(
     /** what the server says about this call: ringing | active | ended | missed | declined | cancelled | full */
     val callStatus = mutableStateOf("ringing")
     var callerIsMe = false
+    // ---- ringing again: only in a class, for its teacher and its student ----
+    /** who should be here besides me: "teacher", "student", or nobody to ring for */
+    val awaited: String? = if (office) null else if (isTeacher) "student" else if (isStudent) "teacher" else null
+    /** when the other phone rang last (elapsedRealtime); 0: not known yet */
+    val rungAt = mutableStateOf(0L)
+    val ringCut = mutableStateOf(false)
+    val ringBusy = mutableStateOf(false)
+    val ringFailed = mutableStateOf(false)
+    /** the other one has been in this class and is gone now */
+    val wasHere = mutableStateOf(false)
+    val awaitedHere: Boolean get() = awaited == null || peers.values.any { it.role.value == awaited }
+    private fun rung(ago: Int, cut: Boolean) { rungAt.value = SystemClock.elapsedRealtime() - ago.coerceAtLeast(0) * 1000L; ringCut.value = cut }
+
+    fun ringAgain() {
+        if (ringBusy.value) return
+        ringBusy.value = true; ringFailed.value = false
+        scope.launch {
+            try {
+                val r = Api.ringAgain(callId)
+                if (r.has("wait")) { rung(RING_PAUSE - r.optInt("wait"), !r.optBoolean("ok") && ringCut.value); if (r.optBoolean("ok")) callerIsMe = true }
+                else r.optString("status").takeIf { it.isNotBlank() }?.let { onServerStatus(it) }
+                Diag.log("ring again: ok ${r.optBoolean("ok")} wait ${r.optInt("wait")}")
+            } catch (e: Exception) { Log.w("Call", "ring again", e); ringFailed.value = true }
+            ringBusy.value = false
+        }
+    }
     val canEndAll: Boolean get() = if (office) meet && Api.me?.isSuper == true else isTeacher || Api.me?.canJoinAny == true
 
     // ---- UI state ----
@@ -180,6 +210,7 @@ class CallManager(
         ClassAlarm.begun(if (office) null else studentId)
         Diag.start(ctx, callId)
         Diag.log("start me=$myId teacher=$isTeacher sdk=${Build.VERSION.SDK_INT} model=${Build.MODEL}")
+        Fall.tell(ctx)
         PeerConnectionFactory.initialize(
             PeerConnectionFactory.InitializationOptions.builder(ctx.applicationContext).createInitializationOptions()
         )
@@ -195,10 +226,10 @@ class CallManager(
                 heardAt = SystemClock.elapsedRealtime()
                 // for the recording, on a phone where the cleaned voice can't be had
                 val r = recorder
-                if (r != null && micOn.value && heardAt - tappedAt > 300 && s.audioFormat == android.media.AudioFormat.ENCODING_PCM_16BIT) {
+                if (r != null && micOn.value && heardAt - tappedAt > 300 && s.audioFormat == android.media.AudioFormat.ENCODING_PCM_16BIT) try {
                     val n = s.data.size / 2 / s.channelCount; val x = java.nio.ByteBuffer.wrap(s.data).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
                     r.mine.push(ShortArray(n) { i -> x.get(i * s.channelCount) }, n, s.sampleRate)
-                }
+                } catch (e: Throwable) { Log.w("Call", "sound for the recording", e) }
             }
             .createAudioDeviceModule()
         adm = sound
@@ -239,6 +270,7 @@ class CallManager(
                         val r = if (office) Site.heartbeat(callId) else Api.heartbeat(callId)
                         val st = r.optString("status")
                         if (st.isNotBlank()) onServerStatus(st)
+                        if (r.has("rung") && !ringBusy.value) rung(r.optInt("rung"), r.optBoolean("cut"))
                     } catch (e: Exception) { Log.w("Call", "heartbeat", e) }
                     delay(12_000)
                 }
@@ -250,10 +282,16 @@ class CallManager(
     private fun watchMic() {
         scope.launch { while (true) { delay(4000); watchFlow() } }
         micWatch = scope.launch {
+            var tries = 0; var next = 0L
             while (true) {
                 delay(4000)
-                if (peers.values.none { it.conn.value == "connected" }) { heardAt = SystemClock.elapsedRealtime(); continue }
-                if (SystemClock.elapsedRealtime() - heardAt > 4000) { Diag.log("microphone silent, opening again"); openMicAgain() }
+                val now = SystemClock.elapsedRealtime()
+                if (peers.values.none { it.conn.value == "connected" }) { heardAt = now; tries = 0; continue }
+                if (now - heardAt <= 4000) { tries = 0; next = 0L; continue }
+                // A phone that keeps failing is asked less and less often, and never while a recording is just beginning.
+                if (now < next || (recSince.value != 0L && now - recSince.value < 6000)) continue
+                tries++; next = now + minOf(60_000L, 4000L shl minOf(tries - 1, 4))
+                Diag.log("microphone silent, opening again ($tries)"); openMicAgain()
             }
         }
     }
@@ -370,7 +408,7 @@ class CallManager(
         val r = ClassRecorder(ctx, egl.eglBaseContext, with) { saved, full -> recorded(saved, full) }
         recorder = r
         recSince.value = SystemClock.elapsedRealtime()
-        cleaner?.tap = { x, n -> tappedAt = SystemClock.elapsedRealtime(); if (micOn.value) r.mine.push(x, n, 48000) }
+        cleaner?.tap = { x, n -> tappedAt = SystemClock.elapsedRealtime(); if (micOn.value) try { r.mine.push(x, n, 48000) } catch (e: Throwable) { Log.w("Call", "voice for the recording", e) } }
         r.start()
         recWatch = scope.launch { while (true) { r.show(recTiles()); voices.values.forEach { r.hear(it) }; delay(250) } }
         sendState()
@@ -591,8 +629,11 @@ class CallManager(
 
     private fun sendState() {
         channel?.broadcast("state", JSONObject().put("from", myId)
-            .put("mic", micOn.value).put("cam", camOn.value).put("sharing", sharing.value).put("rec", recSince.value != 0L).put("book", book.value?.let { BookAt(it.book.key, it.page, it.book.title).json() } ?: JSONObject.NULL))
+            .put("mic", micOn.value).put("cam", camOn.value).put("sharing", sharing.value).put("rec", recSince.value != 0L).put("book", book.value?.let { BookAt(it.book.key, it.page, it.book.title, draw = true).json() } ?: JSONObject.NULL))
     }
+
+    /** I draw on the page that [to] shows. */
+    fun mark(to: String, m: JSONObject) { channel?.broadcast("mark", m.put("from", myId).put("to", to)) }
 
     // ---------------- signaling ----------------
     override fun onConnection(connected: Boolean) { this.connected.value = connected; Diag.log("channel connected=$connected") }
@@ -617,7 +658,7 @@ class CallManager(
                 // their offer can be here before their name is in the list
                 if (SystemClock.elapsedRealtime() - (made[uid] ?: 0L) > 5000) closePc(uid)
                 val p = peers.getOrPut(uid) { PeerState(uid, nm, "") }
-                p.name.value = nm; p.role.value = meta.optString("role")
+                p.name.value = nm; p.role.value = meta.optString("role"); if (p.role.value == awaited) wasHere.value = true
                 names[uid] = nm
                 retries[uid] = 0
                 early.remove(uid)?.let { onBroadcast("state", it) }
@@ -666,6 +707,8 @@ class CallManager(
                 if (theirs != null && p.book.value == null && book.value != null) stopShare()
                 p.book.value = theirs
             }
+            // someone who looks on draws on the page I show
+            "mark" -> if (payload.optString("to") == myId) book.value?.theirs(payload)
             "status" -> payload.optString("status").takeIf { it.isNotBlank() }?.let { onServerStatus(it) }
             "end" -> ended.value = true
         }
@@ -816,6 +859,9 @@ class CallManager(
         pendingIce.remove(uid)?.forEach { pc.addIceCandidate(it) }
     }
 
+    /** Lines about to be closed. Leaving meanwhile must close them first: a line that outlives its factory brings the app down. */
+    private val closing = mutableSetOf<PeerConnection>()
+
     private fun closePc(uid: String) {
         caps.remove(uid); videoSenders.remove(uid); audioSenders.remove(uid); faceSenders.remove(uid); relayed.remove(uid)
         iceReady.remove(uid)
@@ -825,9 +871,10 @@ class CallManager(
         peers[uid]?.video?.value = null
         peers[uid]?.face?.value = null
         pcs.remove(uid)?.let { pc ->
+            closing += pc
             scope.launch {
                 delay(400) // let the UI detach renderers first
-                try { pc.dispose() } catch (_: Exception) {}
+                if (closing.remove(pc)) try { pc.dispose() } catch (_: Exception) {}
             }
         }
     }
@@ -913,7 +960,7 @@ class CallManager(
         Diag.log("leave")
         recWatch?.cancel(); cleaner?.tap = null
         recorder?.stop(wait = true)
-        Diag.log("light: ${bgProcessor.light?.done ?: 0} pictures, ${"%.1f".format(bgProcessor.light?.cost ?: 0.0)} ms")
+        Diag.log("light: ${bgProcessor.light?.done ?: 0} pictures, ${"%.1f".format(bgProcessor.light?.cost ?: 0.0)} ms, ${bgProcessor.light?.left ?: 0} left out, kind ${bgProcessor.light?.kind ?: 0}")
         heartbeatJob?.cancel(); micWatch?.cancel()
         val id = callId
         val ringingByMe = callStatus.value == "ringing"
@@ -928,6 +975,7 @@ class CallManager(
         away.values.forEach { it.cancel() }; away.clear(); faceSenders.clear(); audioSenders.clear()
         watchdogs.values.forEach { it.cancel() }; watchdogs.clear()
         pcs.keys.toList().forEach { uid -> videoSenders.remove(uid); pcs.remove(uid)?.let { try { it.dispose() } catch (_: Exception) {} } }
+        closing.forEach { try { it.dispose() } catch (_: Exception) {} }; closing.clear()
         peers.clear()
         stopShare()
         try { camCapturer?.stopCapture() } catch (_: Exception) {}

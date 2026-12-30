@@ -94,6 +94,19 @@ object Site {
         call("books", JSONObject().put("place", place).put("key", key).put("page", page).apply { if (call.isNotEmpty()) put("call", call) })
     }
 
+    /** One's own profile card: saves it and returns the answer with the card as it stands now. */
+    suspend fun saveCard(body: JSONObject): JSONObject = call("card", body)
+    /** A profile picture by its address in the card; kept on the phone until a new one is chosen. */
+    suspend fun face(path: String): ByteArray = withContext(Dispatchers.IO) {
+        require(path.startsWith("/api/app/card/photo/"))
+        val f = File(dir, "face-" + path.filter { it.isLetterOrDigit() })
+        if (f.length() > 0) return@withContext f.readBytes()
+        Api.http.newCall(Request.Builder().url(HOME + path).header("Authorization", "Bearer ${Api.token()}").build()).execute().use { r ->
+            if (!r.isSuccessful) throw ApiException(r.code, "face ${r.code}")
+            (r.body?.bytes() ?: ByteArray(0)).also { b -> dir?.listFiles()?.filter { it.name.startsWith("face-") }?.forEach { it.delete() }; f.writeBytes(b) }
+        }
+    }
+
     /** Sends a form; returns (saved?, the website's own message). */
     suspend fun send(kind: String, body: JSONObject): Pair<Boolean, String> = call(kind, body).let { it.optBoolean("ok") to it.optString("message") }
 

@@ -153,6 +153,7 @@ class RecTest {
         say("films ${films().map { it.ms }}"); all.forEach { it.second.run = false }; Thread.sleep(200); all.forEachIndexed { i, (m, _) -> ui { m.leave() }; say("left $i"); Thread.sleep(gap) }; Thread.sleep(5000); say("done")
     }
 
+    private fun down() { val m = ctx.resources.displayMetrics; val x = m.widthPixels / 40; sh("input swipe $x ${m.heightPixels * 8 / 10} $x ${m.heightPixels * 3 / 10} 350"); Thread.sleep(900) }
     /** One's own profile: a turned picture is chosen, moved, saved and shown; the words go to the website, the official name stays. */
     @Test fun ownCard() {
         login(); val got = java.util.Collections.synchronizedList(ArrayList<JSONObject>()); var pic = ByteArray(0)
@@ -185,7 +186,7 @@ class RecTest {
                 Thread.sleep(1500); shot("card-$k-2"); tap("ছবি দিন"); Thread.sleep(1500); shot("card-$k-3")
                 var box: AccessibilityNodeInfo? = null; until("name box", 9000) { box = nodes().firstOrNull { it.isEditable }; box != null }
                 box!!.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, if (teacher) "মাওলানা আব্দুল করিম" else "মাহমুদ") }); Thread.sleep(500)
-                until("save", 20000) { find("সেভ করুন") != null || run { sh("input swipe 300 900 300 500 300"); Thread.sleep(600); false } }; sh("input swipe 300 900 300 300 300"); Thread.sleep(800); tap("সেভ করুন")
+                until("save", 20000) { find("সেভ করুন") != null || run { down(); false } }; down(); tap("সেভ করুন")
                 until("saved", 15000) { d.panel?.optJSONObject("mine")?.str("photo") != null }; Thread.sleep(1200); shot("card-$k-4"); ui { page = false }; Thread.sleep(1500); shot("card-$k-5")
             }
             val sent = got.last(); val b = BitmapFactory.decodeByteArray(pic, 0, pic.size); say("sent $k ${sent.optString("name")} picture ${b.width}x${b.height} ${pic.size} marker ${pic[3].toInt() and 0xff}")

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -142,7 +143,7 @@ fun CardPage(d: LiveData, nav: Nav) {
                         detectTransformGestures { _, pan, z, _ -> shot = shot?.let { it.zoomed(it.zoom * z).moved(pan.x, pan.y) } }
                     }.drawBehind { drawImage(img, dstOffset = IntOffset(s.x.toInt(), s.y.toInt()), dstSize = IntSize(s.w.toInt() + 1, s.h.toInt() + 1), filterQuality = FilterQuality.High) })
                     Text(tr("আঙুল দিয়ে ছবি সরান, নিচের দাগ টেনে বড় করুন", "Move the picture with a finger, drag the line to enlarge it"), color = Muted, fontSize = 13.sp)
-                    Slider(s.zoom, { z -> shot = shot?.zoomed(z) }, Modifier.fillMaxWidth(0.85f), valueRange = 1f..3f)
+                    Slider(s.zoom, { z -> shot = shot?.zoomed(z) }, Modifier.fillMaxWidth(0.85f), valueRange = 1f..3f, colors = SliderDefaults.colors(thumbColor = BlueDeep, activeTrackColor = BlueDeep, inactiveTrackColor = BlueSoft))
                 } else if (has) OwnFace(d, official, boxDp, null) else InitialAvatar(words["name"].orEmpty().ifBlank { official }, 120.dp)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     SoftButton(if (has || s != null) tr("অন্য ছবি দিন", "Change picture") else tr("ছবি দিন", "Add a picture"), icon = Icons.Rounded.Image) { picker.launch("image/*") }

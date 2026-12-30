@@ -161,7 +161,8 @@ class RecTest {
         kotlin.concurrent.thread(isDaemon = true) { while (!srv.isClosed) try { srv.accept().use { c ->
             val i = c.getInputStream(); val h = StringBuilder(); while (!h.endsWith("\r\n\r\n")) { val x = i.read(); if (x < 0) break; h.append(x.toChar()) }
             val n = Regex("(?i)content-length: (\\d+)").find(h)?.groupValues?.get(1)?.toInt() ?: 0; val b = ByteArray(n); var at = 0; while (at < n) at += i.read(b, at, n - at)
-            val out = if (h.startsWith("GET /api/app/card/photo")) pic else {
+            say("asked ${h.lineSequence().first()} $n")
+            val out = if (h.startsWith("GET /api/app/card/photo")) pic else if (!h.startsWith("POST /api/app/card ")) "{}".toByteArray() else {
                 val j = JSONObject(String(b)); got += j; j.str("photo")?.let { pic = android.util.Base64.decode(it, 0) }
                 val card = JSONObject(); listOf("name", "place", "work", "skill", "about").forEach { card.put(it, j.optString(it)) }; card.put("photo", if (j.str("photo") != null) "/api/app/card/photo/x?v=${got.size}" else "")
                 JSONObject().put("ok", true).put("message", "আপনার প্রোফাইল সেভ হয়েছে।").put("card", card).toString().toByteArray()

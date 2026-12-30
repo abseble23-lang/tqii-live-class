@@ -185,6 +185,38 @@ class RecTest {
         say("films ${films().map { it.ms }}"); all.forEach { it.second.run = false }; Thread.sleep(200); all.forEachIndexed { i, (m, _) -> ui { m.leave() }; say("left $i"); Thread.sleep(gap) }; Thread.sleep(5000); say("done")
     }
 
+    private fun page(): File { val d = android.graphics.pdf.PdfDocument(); for (i in 1..3) { val g = d.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(500, 700, i).create()); val c = g.canvas; val t = Paint().apply { textSize = 34f; color = 0xFF16244A.toInt() }
+        c.drawText("Page $i", 200f, 70f, t); val l = Paint().apply { color = 0xFFB9C3DA.toInt(); strokeWidth = 5f }; for (y in 130..640 step 46) c.drawLine(50f, y.toFloat(), 450f, y.toFloat(), l); d.finishPage(g) }
+        return File(File(ctx.cacheDir, "books").apply { mkdirs() }, "testv.pdf").also { f -> f.outputStream().use { d.writeTo(it) }; d.close() } }
+    private fun red(c: Int) = Color.red(c) > 150 && Color.green(c) < 110 && Color.blue(c) < 120
+    private fun redNear(b: Bitmap, x: Int, y: Int) = (-14..14).any { dy -> (-14..14).any { dx -> red(b.getPixel((x + dx).coerceIn(0, b.width - 1), (y + dy).coerceIn(0, b.height - 1))) } }
+    private fun screen() = ins.uiAutomation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
+    private fun lines(b: BookBoard) = field<Map<Int, List<Line>>>(b, "marks")[b.page].orEmpty()
+    /** One shows a book, the other draws on it: both see the line, at the spot that was touched, also when the page is enlarged. */
+    @Test fun drawBoth() {
+        FaceLight.most = 5000.0; login(); page(); val (room, all) = people(2); val a = all[0].first; val m = all[1].first; var who by mutableStateOf(a)
+        ActivityScenario.launch(ComponentActivity::class.java).use { act ->
+            act.onActivity { it.setContent { AppTheme { key(who) { CallScreen(who, "নমুনা", {}, {}) } } } }
+            say("met in ${together(all)} ms"); val sc = kotlinx.coroutines.MainScope(); sc.launch { say("book open ${m.openBook(Book("k", "নমুনা বই", "", "testv"), 1)}") }
+            until("their book", 30000) { a.peers["m"]?.book?.value?.draw == true && find("দাগ টানুন") != null }; Thread.sleep(6000); val b = m.book.value!!
+            shot("draw-1-before"); tap("দাগ টানুন"); Thread.sleep(500)
+            val r = Rect(); find("দাগ টানুন")!!.getBoundsInScreen(r); val W = ctx.resources.displayMetrics.widthPixels; val y = r.top - ctx.resources.displayMetrics.heightPixels * 3 / 10; val x0 = W * 35 / 100; val x1 = W * 65 / 100
+            fun line(n: String, y: Int) { val had = lines(b).size; sh("input swipe $x0 $y $x1 ${y + 40} 700"); shot("draw-$n-at-once"); until("line $n", 8000) { lines(b).size == had + 1 }; Thread.sleep(4500); val l = lines(b).last(); val s = screen(); save(s, "draw-$n-come-back")
+                say("line $n ${l.p.size} points ${l.p.first()} to ${l.p.last()}"); val on = (0..6).count { redNear(s, x0 + (x1 - x0) * it / 6, y + 40 * it / 6) }; say("line $n red at $on of 7 touched spots"); assertTrue("spots $on", on >= 6) }
+            line("2", y); val one = lines(b).last(); assertEquals(1f, one.p.first().first + one.p.last().first, .05f)
+            ui { b.zoom(2f) }; Thread.sleep(4000); line("3-large", y + 90); val two = lines(b).last(); assertEquals((one.p.last().first - one.p.first().first) / 2, two.p.last().first - two.p.first().first, .04f)
+            ui { b.zoom(1f) }
+            // a line as the website sends it, and odd things
+            val w = room.on["a"]!!; w.broadcast("mark", JSONObject("""{"from":"w","to":"m","id":"w:x1","p":[[0.2,0.15],[0.5,0.2],[0.8,0.15]]}""")); w.broadcast("mark", JSONObject("""{"to":"m","id":5,"p":"no"}""")); w.broadcast("mark", JSONObject("""{"to":"z","id":"n","p":[[0,0]]}""")); w.broadcast("mark", JSONObject("""{"to":"m","id":"q","p":[["a",1],[1]]}"""))
+            Thread.sleep(1500); assertEquals(3, lines(b).size); assertEquals(3, lines(b).last().p.size)
+            who = m; Thread.sleep(4000); shot("draw-4-who-shows"); tap("কলম"); Thread.sleep(400); val g = Rect(); find("কলম")!!.getBoundsInScreen(g); sh("input swipe $x0 ${g.top - 500} $x1 ${g.top - 460} 500"); Thread.sleep(800); assertEquals(4, lines(b).size); shot("draw-5-both")
+            who = a; Thread.sleep(4000); tap("দাগ মুছুন"); until("wiped", 5000) { lines(b).isEmpty() }; Thread.sleep(3000); shot("draw-6-wiped")
+            // someone with an older app shows a book: no pen
+            ui { a.peers["m"]!!.book.value = BookAt("k", 1, "নমুনা বই") }; Thread.sleep(1200); assertNull(find("দাগ টানুন"))
+        }
+        all.forEach { it.second.run = false }; Thread.sleep(200); all.forEach { (m, _) -> ui { m.leave() } }; Thread.sleep(2000); say("done")
+    }
+
     private fun down() { val m = ctx.resources.displayMetrics; val x = m.widthPixels / 40; sh("input swipe $x ${m.heightPixels * 8 / 10} $x ${m.heightPixels * 3 / 10} 350"); Thread.sleep(900) }
     /** One's own profile: a turned picture is chosen, moved, saved and shown; the words go to the website, the official name stays. */
     @Test fun ownCard() {

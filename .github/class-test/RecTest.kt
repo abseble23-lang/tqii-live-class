@@ -85,6 +85,18 @@ class RecTest {
     private fun <T> field(o: Any, n: String): T = o.javaClass.getDeclaredField(n).let { it.isAccessible = true; @Suppress("UNCHECKED_CAST") (it.get(o) as T) }
     private fun factory(m: CallManager) = field<PeerConnectionFactory>(m, "factory")
     private fun login() { ctx.getSharedPreferences("session_web", Context.MODE_PRIVATE).edit().putString("at", "x").putString("rt", "y").putLong("exp", System.currentTimeMillis() + 86_400_000).putString("uid", "u1").commit(); Api.init(ctx); Site.init(ctx) }
+
+    private class Film(val name: String, val uri: android.net.Uri, val ms: Long, val size: Long)
+    private fun films(): List<Film> { val l = ArrayList<Film>(); val V = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        ctx.contentResolver.query(V, arrayOf("_id", "_display_name", "duration", "_size"), null, null, "_id")!!.use { c -> while (c.moveToNext()) if (c.getString(1).startsWith("TQII-class")) l += Film(c.getString(1), android.content.ContentUris.withAppendedId(V, c.getLong(0)), c.getLong(2), c.getLong(3)) }; return l }
+    /** How loud each second of the film's sound is. */
+    private fun loud(u: android.net.Uri): List<Int> { val x = MediaExtractor(); x.setDataSource(ctx, u, null); val t = (0 until x.trackCount).first { x.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("audio") }; x.selectTrack(t); val f = x.getTrackFormat(t)
+        val c = MediaCodec.createDecoderByType(f.getString(MediaFormat.KEY_MIME)!!); c.configure(f, null, null, 0); c.start(); val info = MediaCodec.BufferInfo(); val sums = java.util.TreeMap<Int, Pair<Double, Int>>(); var end = false
+        while (true) { if (!end) { val i = c.dequeueInputBuffer(5000); if (i >= 0) { val n = x.readSampleData(c.getInputBuffer(i)!!, 0); if (n < 0) { c.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM); end = true } else { c.queueInputBuffer(i, 0, n, x.sampleTime, 0); x.advance() } } }
+            val o = c.dequeueOutputBuffer(info, 5000); if (o >= 0) { val b = c.getOutputBuffer(o)!!.order(java.nio.ByteOrder.nativeOrder()).asShortBuffer(); var s = 0.0; for (k in 0 until info.size / 2) { val v = b.get(k).toDouble(); s += v * v }; val sec = (info.presentationTimeUs / 1_000_000).toInt(); val p = sums[sec] ?: (0.0 to 0); sums[sec] = (p.first + s) to (p.second + info.size / 2); c.releaseOutputBuffer(o, false); if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break } }
+        c.release(); x.release(); return sums.values.map { sqrt(it.first / maxOf(1, it.second)).toInt() } }
+
+
     private fun people(n: Int): Pair<Room, List<Pair<CallManager, Cam>>> { val room = Room(); val ids = listOf("a", "m", "z").take(n)
         val all = ids.map { uid -> ui { val m = CallManager(ctx, "00000000-0000-4000-8000-000000000001", "t", "s", withCamera = false, me = uid) { _, meta, _, l -> Wire(room, uid, meta!!, l) }; m.start(); val p = Cam(m, factory(m), "cam-$uid", if (uid == "a") "a.jpg" else "b.jpg", true); m.localVideo.value = p.track; m.camOn.value = true; m to p } }
         CallManager.current = all[0].first; ui { all.forEach { it.first.callStatus.value = "active" } }; return room to all }

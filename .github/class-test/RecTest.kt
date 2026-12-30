@@ -120,7 +120,7 @@ class RecTest {
         say("busy ${eye.line()}"); val j = eye.jumps(6.0); say("busy jumps $j of ${eye.all.size}"); cam.close(); assertTrue("jumps $j", j == 0); assertTrue("pictures ${eye.all.size}", eye.all.size > 40) }
     /** The person leans out of the middle and comes back: their light stays what it was. */
     @Test fun lightMoves() { FaceLight.most = 5000.0; login(); val m = ui { CallManager(ctx, "00000000-0000-4000-8000-000000000001", "t", "s", withCamera = false, me = "a") { _, _, _, l -> Wire(Room(), "a", JSONObject(), l) } }
-        val cam = Cam(m, factory(m), "one", "a.jpg", true); val eye = Bright(0); cam.track.addSink(eye); Thread.sleep(9000); val tone = field<FaceLight.Tone>(cam.light, "now"); val seen = ArrayList<Float>()
+        val cam = Cam(m, factory(m), "one", "a.jpg", true); val eye = Bright(0); cam.track.addSink(eye); Thread.sleep(9000); val tone = field<SteadyTone>(cam.light, "steady").now; val seen = ArrayList<Float>()
         repeat(5) { cam.side = if (it % 2 == 0) .42f else 0f; repeat(16) { Thread.sleep(250); seen += tone.gam } }
         say("moves ${seen.joinToString(" ") { "%.2f".format(it) }}"); val r = seen.max() - seen.min(); say("moves range $r"); cam.close(); assertTrue("range $r", r < .1f) }
     /** The phone has too much to do for a while: the light gets lighter, but the face stays as bright as it was. */

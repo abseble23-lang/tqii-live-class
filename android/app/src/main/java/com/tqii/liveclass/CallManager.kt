@@ -924,7 +924,7 @@ class CallManager(
         Diag.log("leave")
         recWatch?.cancel(); cleaner?.tap = null
         recorder?.stop(wait = true)
-        Diag.log("light: ${bgProcessor.light?.done ?: 0} pictures, ${"%.1f".format(bgProcessor.light?.cost ?: 0.0)} ms")
+        Diag.log("light: ${bgProcessor.light?.done ?: 0} pictures, ${"%.1f".format(bgProcessor.light?.cost ?: 0.0)} ms, ${bgProcessor.light?.left ?: 0} left out, kind ${bgProcessor.light?.kind ?: 0}")
         heartbeatJob?.cancel(); micWatch?.cancel()
         val id = callId
         val ringingByMe = callStatus.value == "ringing"

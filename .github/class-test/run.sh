@@ -1,7 +1,7 @@
 #!/bin/bash
 P=com.tqii.liveclass; R=0
 adb root; sleep 3; adb wait-for-device; adb logcat -G 16M; adb logcat -c
-for t in lightBusy lightMoves lightLoad ownCard; do echo "##### $t"; timeout 200 adb shell am instrument -w -e class $P.RecTest#$t $P.test/androidx.test.runner.AndroidJUnitRunner | tee r.txt | cut -c1-600 | head -40; grep -q "^OK (" r.txt || R=1; done
+for t in lightBusy lightMoves lightLoad ownCard leaveAtOnce leaveAtOnce leaveOne stuckAndRecord recordOnly; do echo "##### $t"; timeout 200 adb shell am instrument -w -e class $P.RecTest#$t $P.test/androidx.test.runner.AndroidJUnitRunner | tee r.txt | cut -c1-600 | head -40; grep -q "^OK (" r.txt || R=1; done
 echo "##### said"; adb logcat -d -s RecTest Recorder | cut -c1-1600 | tail -90
 echo "##### crash"; adb logcat -d -b crash | cut -c1-200 | grep -v "  x[0-9]\|  r[0-9]" | head -260
 echo "##### diag"; adb logcat -d -s Diag Fall | grep -E "sound thread|silent|last |recorder" | cut -c1-900 | tail -30

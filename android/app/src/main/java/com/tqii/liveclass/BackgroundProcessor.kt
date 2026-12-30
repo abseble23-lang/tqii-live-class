@@ -53,8 +53,8 @@ class BackgroundProcessor(private val ctx: Context) : VideoProcessor {
     override fun onCapturerStopped() {}
 
     override fun onFrameCaptured(frame: VideoFrame) {
-        val lit = light?.light(frame)
-        if (lit == null) dress(frame) else try { dress(lit) } finally { lit.release() }
+        val l = light
+        if (l == null) dress(frame) else l.light(frame, ::dress)
     }
 
     private fun dress(frame: VideoFrame) {

@@ -152,4 +152,45 @@ class RecTest {
         }
         say("films ${films().map { it.ms }}"); all.forEach { it.second.run = false }; Thread.sleep(200); all.forEachIndexed { i, (m, _) -> ui { m.leave() }; say("left $i"); Thread.sleep(gap) }; Thread.sleep(5000); say("done")
     }
+
+    /** One's own profile: a turned picture is chosen, moved, saved and shown; the words go to the website, the official name stays. */
+    @Test fun ownCard() {
+        login(); val got = java.util.Collections.synchronizedList(ArrayList<JSONObject>()); var pic = ByteArray(0)
+        val srv = java.net.ServerSocket(8099, 50, java.net.InetAddress.getByName("127.0.0.1"))
+        kotlin.concurrent.thread(isDaemon = true) { while (!srv.isClosed) try { srv.accept().use { c ->
+            val i = c.getInputStream(); val h = StringBuilder(); while (!h.endsWith("\r\n\r\n")) { val x = i.read(); if (x < 0) break; h.append(x.toChar()) }
+            val n = Regex("(?i)content-length: (\\d+)").find(h)?.groupValues?.get(1)?.toInt() ?: 0; val b = ByteArray(n); var at = 0; while (at < n) at += i.read(b, at, n - at)
+            val out = if (h.startsWith("GET /api/app/card/photo")) pic else {
+                val j = JSONObject(String(b)); got += j; j.str("photo")?.let { pic = android.util.Base64.decode(it, 0) }
+                val card = JSONObject(); listOf("name", "place", "work", "skill", "about").forEach { card.put(it, j.optString(it)) }; card.put("photo", if (j.str("photo") != null) "/api/app/card/photo/x?v=${got.size}" else "")
+                JSONObject().put("ok", true).put("message", "আপনার প্রোফাইল সেভ হয়েছে।").put("card", card).toString().toByteArray()
+            }
+            c.getOutputStream().apply { write("HTTP/1.1 200 OK\r\nContent-Length: ${out.size}\r\nConnection: close\r\n\r\n".toByteArray()); write(out); flush() }
+        } } catch (e: Exception) { say("server $e") } }
+        // a picture lying on its side, as phones save them
+        val up = BitmapFactory.decodeStream(ins.context.assets.open("a.jpg")); val f = File(ctx.cacheDir, "side.jpg")
+        f.outputStream().use { Bitmap.createBitmap(up, 0, 0, up.width, up.height, Matrix().apply { postRotate(-90f) }, true).compress(Bitmap.CompressFormat.JPEG, 92, it) }
+        android.media.ExifInterface(f.path).apply { setAttribute(android.media.ExifInterface.TAG_ORIENTATION, "6"); saveAttributes() }
+        uprightPicture(f.readBytes())!!.let { assertEquals("upright", up.width > up.height, it.width > it.height) }
+        val registry = object : androidx.activity.result.ActivityResultRegistry() { override fun <I, O> onLaunch(code: Int, contract: androidx.activity.result.contract.ActivityResultContract<I, O>, input: I, options: androidx.core.app.ActivityOptionsCompat?) { dispatchResult(code, android.net.Uri.fromFile(f)) } }
+        val owner = object : androidx.activity.result.ActivityResultRegistryOwner { override val activityResultRegistry = registry }
+        val none = JSONObject("""{"name":"","place":"","work":"","skill":"","about":"","photo":""}""")
+        for (teacher in listOf(true, false)) {
+            val d = LiveData(); d.me = Me("u1", if (teacher) "আব্দুল করিম" else "আব্দুল্লাহ আল মাহমুদ", null, true, if (teacher) "t" else null, if (teacher) null else "s", false)
+            d.panel = JSONObject().put("honor", if (teacher) "উস্তায" else "").put("course", "নাজেরা কোর্স").put("studentsCount", 5).put("mine", none); d.loading = false
+            var page by mutableStateOf(false); val nav = Nav({ page = it.kind == "card" }, { page = false }, {}, {}, {}, {}, { _, _ -> }, {}); val k = if (teacher) "t" else "s"
+            ActivityScenario.launch(ComponentActivity::class.java).use { act ->
+                act.onActivity { it.setContent { CompositionLocalProvider(androidx.activity.compose.LocalActivityResultRegistryOwner provides owner) { AppTheme { if (page) CardPage(d, nav) else if (teacher) ProfileTab(d, nav) else StudentTab("home", d, nav, null) } } } }
+                Thread.sleep(2500); shot("card-$k-1"); if (teacher) tap("আমার প্রোফাইল") else ui { page = true }
+                Thread.sleep(1500); shot("card-$k-2"); tap("ছবি দিন"); Thread.sleep(1500); shot("card-$k-3")
+                var box: AccessibilityNodeInfo? = null; until("name box", 9000) { box = nodes().firstOrNull { it.isEditable }; box != null }
+                box!!.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, if (teacher) "মাওলানা আব্দুল করিম" else "মাহমুদ") }); Thread.sleep(500)
+                until("save", 20000) { find("সেভ করুন") != null || run { sh("input swipe 300 900 300 500 300"); Thread.sleep(600); false } }; sh("input swipe 300 900 300 300 300"); Thread.sleep(800); tap("সেভ করুন")
+                until("saved", 15000) { d.panel?.optJSONObject("mine")?.str("photo") != null }; Thread.sleep(1200); shot("card-$k-4"); ui { page = false }; Thread.sleep(1500); shot("card-$k-5")
+            }
+            val sent = got.last(); val b = BitmapFactory.decodeByteArray(pic, 0, pic.size); say("sent $k ${sent.optString("name")} picture ${b.width}x${b.height} ${pic.size} marker ${pic[3].toInt() and 0xff}")
+            assertEquals(400, b.width); assertEquals(400, b.height); assertTrue(pic.size < 120_000); assertEquals("official name", if (teacher) "আব্দুল করিম" else "আব্দুল্লাহ আল মাহমুদ", d.me!!.name)
+        }
+        assertEquals(2, got.size); srv.close()
+    }
 }

@@ -194,7 +194,7 @@ class RecTest {
     private fun lines(b: BookBoard) = field<Map<Int, List<PenLine>>>(b, "marks")[b.page].orEmpty()
     /** One shows a book, the other draws on it: both see the line, at the spot that was touched, also when the page is enlarged. */
     @Test fun drawBoth() {
-        FaceLight.most = 5000.0; login(); page(); val (room, all) = people(2); val a = all[0].first; val m = all[1].first; var who by mutableStateOf(a)
+        FaceLight.most = 5000.0; login(); page(); val (room, all) = people(2); val a = all[0].first; val m = all[1].first; var who by mutableStateOf(a); CallManager.current = m // the one who shows the book is this phone's class
         ActivityScenario.launch(ComponentActivity::class.java).use { act ->
             act.onActivity { it.setContent { AppTheme { key(who) { CallScreen(who, "নমুনা", {}, {}) } } } }
             say("met in ${together(all)} ms"); val sc = kotlinx.coroutines.MainScope(); sc.launch { say("book open ${m.openBook(Book("k", "নমুনা বই", "", "testv"), 1)}") }

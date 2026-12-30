@@ -12,7 +12,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{api: 30}, {api: 34}, {api: 36}, {api: "37.0"}]
+        api: ["30", "34", "36", "37.0"]
+        set: ["drawBoth", "lightBusy lightLoad lightMoves ownCard leaveAtOnce leaveOne stuckAndRecord recordOnly"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -46,4 +47,4 @@ jobs:
           script: |
             find android/app/build/outputs/apk -name "*-debug*.apk" -exec adb install -r -g {} \;
             sleep 15
-            bash .github/class-test/run.sh
+            bash .github/class-test/run.sh "${{ matrix.set }}"

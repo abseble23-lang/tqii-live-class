@@ -823,6 +823,9 @@ class CallManager(
         pendingIce.remove(uid)?.forEach { pc.addIceCandidate(it) }
     }
 
+    /** Lines about to be closed. Leaving meanwhile must close them first: a line that outlives its factory brings the app down. */
+    private val closing = mutableSetOf<PeerConnection>()
+
     private fun closePc(uid: String) {
         caps.remove(uid); videoSenders.remove(uid); audioSenders.remove(uid); faceSenders.remove(uid); relayed.remove(uid)
         iceReady.remove(uid)
@@ -832,9 +835,10 @@ class CallManager(
         peers[uid]?.video?.value = null
         peers[uid]?.face?.value = null
         pcs.remove(uid)?.let { pc ->
+            closing += pc
             scope.launch {
                 delay(400) // let the UI detach renderers first
-                try { pc.dispose() } catch (_: Exception) {}
+                if (closing.remove(pc)) try { pc.dispose() } catch (_: Exception) {}
             }
         }
     }
@@ -935,6 +939,7 @@ class CallManager(
         away.values.forEach { it.cancel() }; away.clear(); faceSenders.clear(); audioSenders.clear()
         watchdogs.values.forEach { it.cancel() }; watchdogs.clear()
         pcs.keys.toList().forEach { uid -> videoSenders.remove(uid); pcs.remove(uid)?.let { try { it.dispose() } catch (_: Exception) {} } }
+        closing.forEach { try { it.dispose() } catch (_: Exception) {} }; closing.clear()
         peers.clear()
         stopShare()
         try { camCapturer?.stopCapture() } catch (_: Exception) {}

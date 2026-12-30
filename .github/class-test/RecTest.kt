@@ -191,7 +191,7 @@ class RecTest {
     private fun red(c: Int) = Color.red(c) > 150 && Color.green(c) < 110 && Color.blue(c) < 120
     private fun redNear(b: Bitmap, x: Int, y: Int) = (-14..14).any { dy -> (-14..14).any { dx -> red(b.getPixel((x + dx).coerceIn(0, b.width - 1), (y + dy).coerceIn(0, b.height - 1))) } }
     private fun screen() = ins.uiAutomation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
-    private fun lines(b: BookBoard) = field<Map<Int, List<Line>>>(b, "marks")[b.page].orEmpty()
+    private fun lines(b: BookBoard) = field<Map<Int, List<PenLine>>>(b, "marks")[b.page].orEmpty()
     /** One shows a book, the other draws on it: both see the line, at the spot that was touched, also when the page is enlarged. */
     @Test fun drawBoth() {
         FaceLight.most = 5000.0; login(); page(); val (room, all) = people(2); val a = all[0].first; val m = all[1].first; var who by mutableStateOf(a)

@@ -159,7 +159,7 @@ class BookBoard private constructor(val book: Book, private val fd: ParcelFileDe
     private var sent: PageView? = null
     private var fw = 1f; private var fh = 1f // the room on this screen
     private val ready = LinkedHashMap<Int, Bitmap>()
-    @Volatile private var marks: Map<Int, List<Line>> = emptyMap()
+    @Volatile private var marks: Map<Int, List<PenLine>> = emptyMap()
     private var mine = 0 // my line, counted
     private val began = LinkedHashMap<String, Int>() // on which page a line of the others began
     @Volatile private var finger: Pair<Float, Float>? = null
@@ -405,7 +405,7 @@ fun BookStage(b: BookBoard, modifier: Modifier, back: Int = 0) {
 @Composable
 fun DrawOver(page: String, me: String, pic: Pair<Int, Int>, modifier: Modifier, send: (JSONObject) -> Unit) {
     val scope = rememberCoroutineScope()
-    var lines by remember(page) { mutableStateOf(emptyList<Line>()) }
+    var lines by remember(page) { mutableStateOf(emptyList<PenLine>()) }
     val hand = remember(page) { Hand(me, scope, send) }
     androidx.compose.runtime.DisposableEffect(hand) { onDispose { hand.up() } }
     androidx.compose.foundation.Canvas(modifier.pointerInput(page, pic) {

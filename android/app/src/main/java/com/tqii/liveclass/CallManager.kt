@@ -180,6 +180,7 @@ class CallManager(
         ClassAlarm.begun(if (office) null else studentId)
         Diag.start(ctx, callId)
         Diag.log("start me=$myId teacher=$isTeacher sdk=${Build.VERSION.SDK_INT} model=${Build.MODEL}")
+        Fall.tell(ctx)
         PeerConnectionFactory.initialize(
             PeerConnectionFactory.InitializationOptions.builder(ctx.applicationContext).createInitializationOptions()
         )
@@ -195,10 +196,10 @@ class CallManager(
                 heardAt = SystemClock.elapsedRealtime()
                 // for the recording, on a phone where the cleaned voice can't be had
                 val r = recorder
-                if (r != null && micOn.value && heardAt - tappedAt > 300 && s.audioFormat == android.media.AudioFormat.ENCODING_PCM_16BIT) {
+                if (r != null && micOn.value && heardAt - tappedAt > 300 && s.audioFormat == android.media.AudioFormat.ENCODING_PCM_16BIT) try {
                     val n = s.data.size / 2 / s.channelCount; val x = java.nio.ByteBuffer.wrap(s.data).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
                     r.mine.push(ShortArray(n) { i -> x.get(i * s.channelCount) }, n, s.sampleRate)
-                }
+                } catch (e: Throwable) { Log.w("Call", "sound for the recording", e) }
             }
             .createAudioDeviceModule()
         adm = sound
@@ -250,10 +251,16 @@ class CallManager(
     private fun watchMic() {
         scope.launch { while (true) { delay(4000); watchFlow() } }
         micWatch = scope.launch {
+            var tries = 0; var next = 0L
             while (true) {
                 delay(4000)
-                if (peers.values.none { it.conn.value == "connected" }) { heardAt = SystemClock.elapsedRealtime(); continue }
-                if (SystemClock.elapsedRealtime() - heardAt > 4000) { Diag.log("microphone silent, opening again"); openMicAgain() }
+                val now = SystemClock.elapsedRealtime()
+                if (peers.values.none { it.conn.value == "connected" }) { heardAt = now; tries = 0; continue }
+                if (now - heardAt <= 4000) { tries = 0; next = 0L; continue }
+                // A phone that keeps failing is asked less and less often, and never while a recording is just beginning.
+                if (now < next || (recSince.value != 0L && now - recSince.value < 6000)) continue
+                tries++; next = now + minOf(60_000L, 4000L shl minOf(tries - 1, 4))
+                Diag.log("microphone silent, opening again ($tries)"); openMicAgain()
             }
         }
     }
@@ -370,7 +377,7 @@ class CallManager(
         val r = ClassRecorder(ctx, egl.eglBaseContext, with) { saved, full -> recorded(saved, full) }
         recorder = r
         recSince.value = SystemClock.elapsedRealtime()
-        cleaner?.tap = { x, n -> tappedAt = SystemClock.elapsedRealtime(); if (micOn.value) r.mine.push(x, n, 48000) }
+        cleaner?.tap = { x, n -> tappedAt = SystemClock.elapsedRealtime(); if (micOn.value) try { r.mine.push(x, n, 48000) } catch (e: Throwable) { Log.w("Call", "voice for the recording", e) } }
         r.start()
         recWatch = scope.launch { while (true) { r.show(recTiles()); voices.values.forEach { r.hear(it) }; delay(250) } }
         sendState()

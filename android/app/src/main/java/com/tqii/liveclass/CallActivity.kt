@@ -167,11 +167,14 @@ class CallActivity : ComponentActivity() {
 
 // ---------------- video tile ----------------
 @Composable
-fun VideoView(track: VideoTrack?, egl: EglBase, mirror: Boolean, fit: Boolean, modifier: Modifier = Modifier, overlay: Boolean = false) {
+fun VideoView(track: VideoTrack?, egl: EglBase, mirror: Boolean, fit: Boolean, modifier: Modifier = Modifier, overlay: Boolean = false, onSize: ((Int, Int) -> Unit)? = null) {
     AndroidView(
         factory = { ctx ->
             SurfaceViewRenderer(ctx).apply {
-                init(egl.eglBaseContext, null)
+                init(egl.eglBaseContext, if (onSize == null) null else object : RendererCommon.RendererEvents {
+                    override fun onFirstFrameRendered() {}
+                    override fun onFrameResolutionChanged(w: Int, h: Int, turn: Int) { post { if (turn % 180 == 0) onSize(w, h) else onSize(h, w) } }
+                })
                 setEnableHardwareScaler(true)
                 if (overlay) setZOrderMediaOverlay(true)
             }
@@ -362,14 +365,23 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
                 sharer != null && m.peers[sharer.key]?.book?.value != null -> {
                     val face = m.peers[sharer.key]?.face?.value?.takeIf { sharer.camOn }
                     BookRoom(listOf(sharer.copy(key = sharer.key + "-face", track = face, sharing = false)) + remotes.filter { it !== sharer } + local, m) { place ->
-                        Box(place.clip(RoundedCornerShape(16.dp)).background(Color.White), contentAlignment = Alignment.Center) {
+                        val at = m.peers[sharer.key]?.book?.value
+                        var pen by remember(sharer.key) { mutableStateOf(false) }
+                        var pic by remember(sharer.key) { mutableStateOf(1018 to 1440) }
+                        Column(place.clip(RoundedCornerShape(16.dp)).background(Color.White)) {
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                             // clipToBounds: older Android cuts the video's hole through everything around it otherwise
-                            if (sharer.track != null && sharer.conn == "connected") VideoView(sharer.track, m.egl, mirror = false, fit = true, modifier = Modifier.aspectRatio(0.707f).clipToBounds())
+                            if (sharer.track != null && sharer.conn == "connected") {
+                                VideoView(sharer.track, m.egl, mirror = false, fit = true, modifier = Modifier.aspectRatio(0.707f).clipToBounds(), onSize = { w, h -> pic = w to h })
+                                if (at?.draw == true && pen) DrawOver("${at.key}:${at.page}", m.myId, pic, Modifier.aspectRatio(0.707f)) { m.mark(sharer.key, it) }
+                            }
                             else CircularProgressIndicator(color = Blue)
                             var said by remember(sharer.key) { mutableStateOf(true) }
                             LaunchedEffect(sharer.key) { delay(5000); said = false }
                             if (said) Text(tr("${sharer.name} বই দেখাচ্ছেন", "${sharer.name} is showing a book"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.align(Alignment.TopCenter).padding(10.dp).clip(CircleShape).background(BlueDeep).padding(horizontal = 14.dp, vertical = 6.dp))
+                        }
+                        if (at?.draw == true && sharer.conn == "connected") DrawTools(pen, { pen = !pen }) { m.mark(sharer.key, Marks.wipe()) }
                         }
                     }
                 }

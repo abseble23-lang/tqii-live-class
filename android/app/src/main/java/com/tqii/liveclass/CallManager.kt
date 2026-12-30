@@ -598,8 +598,11 @@ class CallManager(
 
     private fun sendState() {
         channel?.broadcast("state", JSONObject().put("from", myId)
-            .put("mic", micOn.value).put("cam", camOn.value).put("sharing", sharing.value).put("rec", recSince.value != 0L).put("book", book.value?.let { BookAt(it.book.key, it.page, it.book.title).json() } ?: JSONObject.NULL))
+            .put("mic", micOn.value).put("cam", camOn.value).put("sharing", sharing.value).put("rec", recSince.value != 0L).put("book", book.value?.let { BookAt(it.book.key, it.page, it.book.title, draw = true).json() } ?: JSONObject.NULL))
     }
+
+    /** I draw on the page that [to] shows. */
+    fun mark(to: String, m: JSONObject) { channel?.broadcast("mark", m.put("from", myId).put("to", to)) }
 
     // ---------------- signaling ----------------
     override fun onConnection(connected: Boolean) { this.connected.value = connected; Diag.log("channel connected=$connected") }
@@ -673,6 +676,8 @@ class CallManager(
                 if (theirs != null && p.book.value == null && book.value != null) stopShare()
                 p.book.value = theirs
             }
+            // someone who looks on draws on the page I show
+            "mark" -> if (payload.optString("to") == myId) book.value?.theirs(payload)
             "status" -> payload.optString("status").takeIf { it.isNotBlank() }?.let { onServerStatus(it) }
             "end" -> ended.value = true
         }

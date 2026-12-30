@@ -108,6 +108,14 @@ class RecTest {
     /** The line of one of them breaks and comes back meanwhile. */
     @Test fun lineAndRecord() = go(mic = true, rejoin = true)
 
+    /** One after the other leaves; nobody has recorded anything. */
+    @Test fun leaveOnly() = away(1500)
+    @Test fun leaveAtOnce() = away(0)
+    /** As in real life: the others sit on phones of their own, only this one's factory goes, theirs stay. */
+    @Test fun leaveOne() { FaceLight.most = 5000.0; login(); val (_, all) = people(2); together(all); Thread.sleep(5000); ui { all[0].first.leave() }; say("left, the other stays"); Thread.sleep(8000); say("done") }
+    private var gap = 0L
+    private fun away(ms: Long) { gap = ms; FaceLight.most = 5000.0; login(); val (_, all) = people(3); together(all); Thread.sleep(5000); all.forEachIndexed { i, (m, _) -> ui { m.leave() }; say("left $i"); Thread.sleep(gap) }; Thread.sleep(5000); say("done") }
+
     /** A microphone that hangs: its thread is still busy when the next one is opened, and class recording goes on. */
     @Test fun stuckAndRecord() {
         FaceLight.most = 5000.0; login(); val (_, all) = people(3); val a = all[0].first
@@ -124,7 +132,7 @@ class RecTest {
             }
             Thread.sleep(9000); say("at the end heard ${android.os.SystemClock.elapsedRealtime() - a.heardAt} ms ago")
         }
-        say("films ${films().map { it.ms }}"); all.forEach { it.second.run = false }; Thread.sleep(200); all.forEach { (m, _) -> ui { m.leave() } }; say("done")
+        say("films ${films().map { it.ms }}"); all.forEach { it.second.run = false }; Thread.sleep(200); all.forEachIndexed { i, (m, _) -> ui { m.leave() }; say("left $i"); Thread.sleep(gap) }; Thread.sleep(5000); say("done")
     }
 
     private fun go(mic: Boolean, rejoin: Boolean) {
@@ -142,6 +150,6 @@ class RecTest {
             }
             stop = true; Thread.sleep(800)
         }
-        say("films ${films().map { it.ms }}"); all.forEach { it.second.run = false }; Thread.sleep(200); all.forEach { (m, _) -> ui { m.leave() } }; say("done")
+        say("films ${films().map { it.ms }}"); all.forEach { it.second.run = false }; Thread.sleep(200); all.forEachIndexed { i, (m, _) -> ui { m.leave() }; say("left $i"); Thread.sleep(gap) }; Thread.sleep(5000); say("done")
     }
 }

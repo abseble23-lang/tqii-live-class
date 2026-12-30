@@ -213,7 +213,7 @@ fun Avatar(name: String, size: Int) {
 }
 
 @Composable
-fun TileView(t: Tile, m: CallManager, modifier: Modifier, overlay: Boolean = false, compact: Boolean = false) {
+fun TileView(t: Tile, m: CallManager, modifier: Modifier, overlay: Boolean = false, compact: Boolean = false, named: Boolean = true) {
     Box(modifier.clip(RoundedCornerShape(if (compact) 12.dp else 16.dp)).background(Navy2)) {
         val connected = t.local || t.conn == "connected"
         val showVideo = t.track != null && (t.camOn || t.sharing) && connected
@@ -237,7 +237,7 @@ fun TileView(t: Tile, m: CallManager, modifier: Modifier, overlay: Boolean = fal
                 }
             }
         }
-        Row(
+        if (named) Row(
             Modifier.align(Alignment.BottomStart).padding(if (compact) 5.dp else 8.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x99000000))
                 .padding(horizontal = 7.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -337,6 +337,8 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
                     } else Text(
                         when {
                             !m.connected.value -> L.t("connecting")
+                            // with a book open the line below tells who is missing
+                            remotes.isEmpty() && m.awaited != null && (m.book.value != null || m.sharing.value) -> elapsed
                             remotes.isEmpty() -> "$elapsed · " + when (m.awaited) { "teacher" -> tr("উস্তাদের জন্য অপেক্ষা", "Waiting for the teacher"); "student" -> tr("ছাত্রের জন্য অপেক্ষা", "Waiting for the student"); else -> L.t("waitingOthers") }
                             else -> "$elapsed · ${remotes.size + 1} ${L.t("joined")}"
                         },
@@ -397,7 +399,7 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
                     }
                 }
                 remotes.isEmpty() -> Box(Modifier.fillMaxSize()) {
-                    TileView(local, m, Modifier.fillMaxSize())
+                    TileView(local, m, Modifier.fillMaxSize(), named = m.awaited == null) // the card lies where the name would be
                     if (m.awaited != null) RingCard(m, title, Modifier.align(Alignment.BottomCenter))
                     else if (m.callStatus.value == "ringing") {
                         if (m.callerIsMe) RingbackTone()
@@ -697,7 +699,7 @@ fun RingLine(m: CallManager, name: String) {
         Modifier.padding(start = 10.dp, end = 10.dp, bottom = 8.dp).fillMaxWidth().clip(shape).background(Color(0x1FFFFFFF)).border(1.dp, Color(0x2BFFFFFF), shape).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(when { m.ringFailed.value || m.ringCut.value -> lastRing(m, ago); left > 0 -> ringing(m, name); else -> missing(m, name) },
+        Text(when { m.ringFailed.value || m.ringCut.value -> lastRing(m, ago); left > 0 -> tr("ফোনে রিং হচ্ছে…", "The phone is ringing…"); else -> missing(m, name) },
             color = Color.White, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(8.dp))
         RingButton(m, left, Modifier)

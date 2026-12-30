@@ -31,7 +31,7 @@ jobs:
           sed -i 's#<application#<application android:usesCleartextTraffic="true"#' android/app/src/main/AndroidManifest.xml
           sed -i 's#const val URL = "https://$HOST/admin"#const val URL = "http://127.0.0.1:8099/admin"#; s#uri.scheme == "https" && uri.host == HOST#uri.host == "127.0.0.1"#' android/app/src/main/java/com/tqii/liveclass/ManagePanel.kt
           grep -n '127.0.0.1' android/app/src/main/java/com/tqii/liveclass/ManagePanel.kt
-          mkdir -p android/app/src/androidTest/java/com/tqii/liveclass && cp .github/class-test/*.kt android/app/src/androidTest/java/com/tqii/liveclass/
+          mkdir -p android/app/src/androidTest/java/com/tqii/liveclass && cp .github/class-test/*.kt android/app/src/androidTest/java/com/tqii/liveclass/ && mkdir -p android/app/src/androidTest/assets && cp .github/class-test/*.jpg android/app/src/androidTest/assets/
       - name: Build
         working-directory: android
         env: { VERSION_CODE: "99" }

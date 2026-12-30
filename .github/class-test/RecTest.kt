@@ -108,6 +108,25 @@ class RecTest {
     /** The line of one of them breaks and comes back meanwhile. */
     @Test fun lineAndRecord() = go(mic = true, rejoin = true)
 
+    /** A microphone that hangs: its thread is still busy when the next one is opened, and class recording goes on. */
+    @Test fun stuckAndRecord() {
+        FaceLight.most = 5000.0; login(); val (_, all) = people(3); val a = all[0].first
+        ActivityScenario.launch(ComponentActivity::class.java).use { act ->
+            act.onActivity { it.setContent { AppTheme { CallScreen(a, "নমুনা", {}, {}) } } }
+            say("met in ${together(all)} ms"); Thread.sleep(2000)
+            val adm = field<Any>(a, "adm"); val rec = field<Any>(adm, "audioInput"); val cf = rec.javaClass.getDeclaredField("audioSamplesReadyCallback").apply { isAccessible = true }
+            val old = cf.get(rec) as org.webrtc.audio.JavaAudioDeviceModule.SamplesReadyCallback?; val hang = java.util.concurrent.atomic.AtomicLong(0)
+            cf.set(rec, org.webrtc.audio.JavaAudioDeviceModule.SamplesReadyCallback { s -> old?.onWebRtcAudioRecordSamplesReady(s); val ms = hang.getAndSet(0); if (ms > 0) Thread.sleep(ms) })
+            for (i in 1..8) {
+                hang.set(2300L + i * 25); Thread.sleep(60); val s = kotlinx.coroutines.MainScope(); s.launch { a.openMicAgain() }
+                Thread.sleep(500); ui { a.toggleRecord() }; Thread.sleep(3500); say("stuck $i recording=${a.recSince.value != 0L} heard ${android.os.SystemClock.elapsedRealtime() - a.heardAt} ms ago")
+                if (a.recSince.value != 0L) { ui { a.toggleRecord() }; until("saved $i", 15000) { a.recSince.value == 0L } }
+            }
+            Thread.sleep(9000); say("at the end heard ${android.os.SystemClock.elapsedRealtime() - a.heardAt} ms ago")
+        }
+        say("films ${films().map { it.ms }}"); all.forEach { it.second.run = false }; Thread.sleep(200); all.forEach { (m, _) -> ui { m.leave() } }; say("done")
+    }
+
     private fun go(mic: Boolean, rejoin: Boolean) {
         FaceLight.most = 5000.0; login(); val (_, all) = people(3); val a = all[0].first
         var who by mutableStateOf(a); val scope = kotlinx.coroutines.MainScope(); var stop = false

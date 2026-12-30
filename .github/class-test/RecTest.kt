@@ -53,14 +53,14 @@ class RecTest {
     private inner class Cam(m: CallManager, f: PeerConnectionFactory, id: String, file: String, lit: Boolean) {
         val helper: SurfaceTextureHelper = SurfaceTextureHelper.create("fake-$id", m.egl.eglBaseContext); val h = helper.handler
         val src: VideoSource = f.createVideoSource(false); val bg = BackgroundProcessor(ctx); val light = FaceLight(h).also { it.on = lit }
-        val track: VideoTrack; var tex = 0; var yuv: YuvConverter? = null; @Volatile var run = true
+        val track: VideoTrack; var tex = 0; var yuv: YuvConverter? = null; @Volatile var run = true; @Volatile var side = 0f
         val pic: Bitmap = BitmapFactory.decodeStream(ins.context.assets.open(file))
         init {
             bg.light = light; src.setVideoProcessor(bg); track = f.createVideoTrack(id, src)
             h.post { tex = GlUtil.generateTexture(GLES20.GL_TEXTURE_2D); GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex); GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, pic, 0); yuv = YuvConverter(); src.capturerObserver.onCapturerStarted(true); step() }
         }
         private fun step() { if (!run) return
-            val b = TextureBufferImpl(640, 480, VideoFrame.TextureBuffer.Type.RGB, tex, Matrix().apply { preTranslate(0f, 1f); preScale(1f, -1f) }, h, yuv!!, null)
+            val b = TextureBufferImpl(640, 480, VideoFrame.TextureBuffer.Type.RGB, tex, Matrix().apply { preTranslate(side, 1f); preScale(1f, -1f) }, h, yuv!!, null)
             val fr = VideoFrame(b, 0, System.nanoTime()); src.capturerObserver.onFrameCaptured(fr); fr.release(); h.postDelayed({ step() }, 60) }
         fun close() { run = false; Thread.sleep(150); light.release() }
     }
@@ -102,6 +102,32 @@ class RecTest {
         CallManager.current = all[0].first; ui { all.forEach { it.first.callStatus.value = "active" } }; return room to all }
     private fun together(all: List<Pair<CallManager, Cam>>) = until("met", 60000) { all.all { (m, _) -> m.peers.size == all.size - 1 && m.peers.values.all { it.conn.value == "connected" } } }
 
+
+    /** Writes down how bright every picture is; a plain picture between lit ones stands out. Keeps pictures for a while, as a busy encoder does. */
+    private class Bright(val keep: Int) : VideoSink { val all = java.util.Collections.synchronizedList(ArrayList<Pair<Long, Double>>()); private val held = java.util.concurrent.ConcurrentLinkedQueue<VideoFrame>(); @Volatile var hold = false
+        override fun onFrame(f: VideoFrame) {
+            val b = f.buffer.toI420()!!; var s = 0.0; var n = 0; for (y in b.height / 4 until b.height * 3 / 4 step 6) for (x in b.width / 4 until b.width * 3 / 4 step 6) { s += b.dataY.get(y * b.strideY + x).toInt() and 255; n++ }; b.release(); all += System.currentTimeMillis() to s / n
+            if (hold && held.size < keep) { f.retain(); held += f }
+        }
+        fun free() { hold = false; while (true) (held.poll() ?: break).release() }
+        fun line() = synchronized(all) { all.map { it.second.toInt() } }.joinToString(" ")
+        /** pictures that jump away from the ones around them */
+        fun jumps(by: Double): Int = synchronized(all) { all.map { it.second } }.let { v -> (1 until v.size).count { kotlin.math.abs(v[it] - v[it - 1]) > by } } }
+    /** The encoder is slow and keeps pictures: no plain picture may slip in between the lit ones. */
+    @Test fun lightBusy() { FaceLight.most = 5000.0; login(); val m = ui { CallManager(ctx, "00000000-0000-4000-8000-000000000001", "t", "s", withCamera = false, me = "a") { _, _, _, l -> Wire(Room(), "a", JSONObject(), l) } }
+        val cam = Cam(m, factory(m), "one", "a.jpg", true); val eye = Bright(9); cam.track.addSink(eye); Thread.sleep(9000); eye.all.clear()
+        repeat(6) { eye.hold = true; Thread.sleep(1500); eye.free(); Thread.sleep(1200) }
+        say("busy ${eye.line()}"); val j = eye.jumps(6.0); say("busy jumps $j of ${eye.all.size}"); cam.close(); assertTrue("jumps $j", j == 0); assertTrue("pictures ${eye.all.size}", eye.all.size > 40) }
+    /** The person leans out of the middle and comes back: their light stays what it was. */
+    @Test fun lightMoves() { FaceLight.most = 5000.0; login(); val m = ui { CallManager(ctx, "00000000-0000-4000-8000-000000000001", "t", "s", withCamera = false, me = "a") { _, _, _, l -> Wire(Room(), "a", JSONObject(), l) } }
+        val cam = Cam(m, factory(m), "one", "a.jpg", true); val eye = Bright(0); cam.track.addSink(eye); Thread.sleep(9000); val tone = field<FaceLight.Tone>(cam.light, "now"); val seen = ArrayList<Float>()
+        repeat(5) { cam.side = if (it % 2 == 0) .42f else 0f; repeat(16) { Thread.sleep(250); seen += tone.gam } }
+        say("moves ${seen.joinToString(" ") { "%.2f".format(it) }}"); val r = seen.max() - seen.min(); say("moves range $r"); cam.close(); assertTrue("range $r", r < .1f) }
+    /** The phone has too much to do for a while: the light gets lighter, but the face stays as bright as it was. */
+    @Test fun lightLoad() { FaceLight.most = 5000.0; login(); val m = ui { CallManager(ctx, "00000000-0000-4000-8000-000000000001", "t", "s", withCamera = false, me = "a") { _, _, _, l -> Wire(Room(), "a", JSONObject(), l) } }
+        val cam = Cam(m, factory(m), "one", "a.jpg", true); val eye = Bright(0); cam.track.addSink(eye); Thread.sleep(9000); eye.all.clear()
+        FaceLight.most = .01; Thread.sleep(16000); FaceLight.most = 5000.0; Thread.sleep(20000)
+        say("load ${eye.line()}"); val j = eye.jumps(6.0); say("load jumps $j of ${eye.all.size}"); cam.close(); assertTrue("jumps $j", j == 0) }
     /** Three in a class; the microphone is opened again and again while the recording goes on and off. */
     @Test fun micAndRecord() = go(mic = true, rejoin = false)
     @Test fun recordOnly() = go(mic = false, rejoin = false)

@@ -287,6 +287,8 @@ class CallManager(
                 delay(4000)
                 val now = SystemClock.elapsedRealtime()
                 if (peers.values.none { it.conn.value == "connected" }) { heardAt = now; tries = 0; continue }
+                // Muted: the library itself closes the microphone then. That is no fault, and it must be left alone.
+                if (!micOn.value) { heardAt = now; tries = 0; next = 0L; continue }
                 if (now - heardAt <= 4000) { tries = 0; next = 0L; continue }
                 // A phone that keeps failing is asked less and less often, and never while a recording is just beginning.
                 if (now < next || (recSince.value != 0L && now - recSince.value < 6000)) continue
@@ -405,11 +407,13 @@ class CallManager(
         if (recorder != null) { recSaving.value = true; recorder?.stop(); return }
         if (ClassRecorder.room() < 300_000_000) { say(tr("ফোনে জায়গা কম। কিছু জায়গা খালি করে আবার চাপুন।", "Not enough space on the phone. Free some and try again.")); return }
         val with = peers.values.joinToString(", ") { it.name.value }
-        val r = ClassRecorder(ctx, egl.eglBaseContext, with) { saved, full -> recorded(saved, full) }
+        val r = ClassRecorder(ctx, egl.eglBaseContext, with, Fall.gentle(ctx)) { saved, full -> recorded(saved, full) }
+        Fall.step(ctx, null); Fall.step(ctx, "pressed, microphone ${if (micOn.value) "on" else "off"}, heard ${SystemClock.elapsedRealtime() - heardAt} ms ago, ${peers.size} others")
         recorder = r
         recSince.value = SystemClock.elapsedRealtime()
         cleaner?.tap = { x, n -> tappedAt = SystemClock.elapsedRealtime(); if (micOn.value) try { r.mine.push(x, n, 48000) } catch (e: Throwable) { Log.w("Call", "voice for the recording", e) } }
         r.start()
+        scope.launch { Diag.flush() }
         recWatch = scope.launch { while (true) { r.show(recTiles()); voices.values.forEach { r.hear(it) }; delay(250) } }
         sendState()
     }

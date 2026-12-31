@@ -31,7 +31,7 @@ data class RecTile(val key: String, val name: String, val track: VideoTrack?, va
  * everyone next to it, and all voices together; the same picture as the recording on the website. It is put together on
  * this phone and lies in the gallery afterwards; nothing is sent anywhere. The call itself never waits for it.
  */
-class ClassRecorder(private val ctx: Context, private val shared: EglBase.Context, private val title: String, private val onEnd: (saved: Boolean, full: Boolean) -> Unit) {
+class ClassRecorder(private val ctx: Context, private val shared: EglBase.Context, private val title: String, private val gentle: Int = 0, private val onEnd: (saved: Boolean, full: Boolean) -> Unit) {
     companion object {
         private const val FPS = 24; private const val RATE = 48000; private const val PIECE = 1024
         private const val HEAD = 64f; private const val PAD = 18f; private const val GAP = 14f
@@ -99,6 +99,7 @@ class ClassRecorder(private val ctx: Context, private val shared: EglBase.Contex
                 val b = fb ?: GlTextureFrameBuffer(GLES20.GL_RGBA).also { fb = it }
                 b.setSize(pw, ph)
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, b.frameBufferId); GLES20.glDisable(GLES20.GL_BLEND)
+                if (!got) step("first picture ${f.buffer.javaClass.simpleName} ${f.rotatedWidth}x${f.rotatedHeight}")
                 frames!!.drawFrame(f, drawer!!, m, 0, 0, pw, ph)
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0); got = true
                 note(1, from)
@@ -133,7 +134,9 @@ class ClassRecorder(private val ctx: Context, private val shared: EglBase.Contex
 
     fun start() { h.post { try { open(); h.post(tick) } catch (e: Throwable) { Log.w("Recorder", "start", e); Diag.log("recorder start: ${e.message}"); fail() } } }
 
+    private fun step(s: String) = Fall.step(ctx, s)
     private fun open() {
+        step("file, carefully $gentle")
         val name = "TQII-class-" + SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.US).format(Date()) + ".mp4"
         if (Build.VERSION.SDK_INT >= 29) {
             val v = ContentValues().apply { put(MediaStore.Video.Media.DISPLAY_NAME, name); put(MediaStore.Video.Media.MIME_TYPE, "video/mp4"); put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/TQII"); put(MediaStore.Video.Media.IS_PENDING, 1) }
@@ -144,8 +147,9 @@ class ClassRecorder(private val ctx: Context, private val shared: EglBase.Contex
             @Suppress("DEPRECATION") val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "TQII").apply { mkdirs() }
             file = File(dir, name); muxer = MediaMuxer(file!!.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         }
-        for ((w, hh) in listOf(1280 to 720, 960 to 540)) try {
-            val c = MediaCodec.createEncoderByType("video/avc")
+        step("picture encoder")
+        for ((w, hh) in if (gentle > 0) listOf(960 to 540) else listOf(1280 to 720, 960 to 540)) try {
+            val c = (if (gentle > 0) try { MediaCodec.createByCodecName("c2.android.avc.encoder") } catch (_: Exception) { null } else null) ?: MediaCodec.createEncoderByType("video/avc")
             try {
                 c.configure(MediaFormat.createVideoFormat("video/avc", w, hh).apply {
                     setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface); setInteger(MediaFormat.KEY_BIT_RATE, if (w == 1280) 2_200_000 else 1_400_000)
@@ -154,10 +158,12 @@ class ClassRecorder(private val ctx: Context, private val shared: EglBase.Contex
                 surface = c.createInputSurface(); c.start(); video = c; W = w; H = hh; break
             } catch (e: Exception) { c.release(); if (w == 960) throw e }
         } catch (e: Exception) { if (w == 960) throw e }
+        step("sound encoder")
         audio = MediaCodec.createEncoderByType("audio/mp4a-latm").apply {
             configure(MediaFormat.createAudioFormat("audio/mp4a-latm", RATE, 1).apply { setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC); setInteger(MediaFormat.KEY_BIT_RATE, 96_000); setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, PIECE * 2) }, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             start()
         }
+        step("drawing")
         egl = EglBase.create(shared, EglBase.CONFIG_RECORDABLE).apply { createSurface(surface); makeCurrent() }
         drawer = GlRectDrawer(); frames = VideoFrameDrawer()
         coverBmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
@@ -165,16 +171,18 @@ class ClassRecorder(private val ctx: Context, private val shared: EglBase.Contex
         t0 = System.nanoTime()
         // the sound has a thread of its own: however long a picture takes, no word is lost
         speaker = Thread({ sounds() }, "recorder-sound").apply { start() }
-        Diag.log("recording ${W}x$H")
+        step("running")
+        Diag.log("recording ${W}x$H${if (gentle > 0) " carefully $gentle" else ""}")
     }
 
     // ---------------- who is in the picture (main thread) ----------------
-    fun show(list: List<RecTile>) {
+    fun show(all: List<RecTile>) {
+        val list = if (gentle > 1) all.map { it.copy(track = null, shown = false) } else all
         if (dead || list == said) return
         said = list
         val want = list.filter { it.shown }.mapNotNull { it.track }.toSet()
         feeds.keys.filter { it !in want }.forEach { drop(it) }
-        want.forEach { t -> if (t !in feeds) { val f = Feed(t); try { t.addSink(f); feeds[t] = f } catch (e: Exception) { Log.w("Recorder", "sink", e) } } }
+        want.forEach { t -> if (t !in feeds) { val f = Feed(t); try { step("camera"); t.addSink(f); feeds[t] = f } catch (e: Exception) { Log.w("Recorder", "sink", e) } } }
         val of = list.filter { it.shown && it.track != null }.mapNotNull { t -> feeds[t.track]?.let { t to it } }.toMap()
         h.post {
             tiles = list; spots = places(list); shownFeeds = of; stale = true
@@ -206,16 +214,18 @@ class ClassRecorder(private val ctx: Context, private val shared: EglBase.Contex
                 } catch (e: Throwable) { if (!odd) { odd = true; Log.w("Recorder", "voice", e); Diag.log("recorder voice: ${e.javaClass.simpleName}") } }
             }
         }
-        try { t.addSink(s); sinks[t] = s } catch (e: Exception) { Log.w("Recorder", "voice", e); others.remove(t) }
+        try { step("voice"); t.addSink(s); sinks[t] = s } catch (e: Exception) { Log.w("Recorder", "voice", e); others.remove(t) }
     }
 
     // ---------------- the recorder's own thread ----------------
+    private var stepped = 0L
     private val tick = object : Runnable {
         override fun run() {
             if (dead || over) return
             try {
                 val now = System.nanoTime() - t0
-                picture(now); drain(video, true, false)
+                if (drawn == 0L) step("first film picture"); picture(now); drain(video, true, false)
+                if (drawn / (FPS * 5) != stepped) { stepped = drawn / (FPS * 5); step("${stepped * 5} s") }
                 if (drawn % (FPS * 5) == 0L && room() < 120_000_000) { Diag.log("recorder: phone full"); finish(full = true); return }
             } catch (e: Throwable) { Log.w("Recorder", "tick", e); Diag.log("recorder: ${e.message}"); finish(); return }
             val next = drawn * 1_000_000_000L / FPS - (System.nanoTime() - t0)
@@ -320,7 +330,7 @@ class ClassRecorder(private val ctx: Context, private val shared: EglBase.Contex
     private fun fail() = finish(broken = true)
     private fun finish(full: Boolean = false, broken: Boolean = false) {
         if (over) return
-        over = true
+        over = true; step("ending")
         val from = System.nanoTime()
         var ok = false
         if (!broken) try {
@@ -328,6 +338,7 @@ class ClassRecorder(private val ctx: Context, private val shared: EglBase.Contex
             drain(video, true, true); speaker?.join(3000)
             if (muxing) { muxer!!.stop(); ok = true }
         } catch (e: Throwable) { Log.w("Recorder", "finish", e); Diag.log("recorder finish: ${e.message}") }
+        try { speaker?.join(1000) } catch (_: Throwable) {}
         dead = true
         fun quiet(run: () -> Unit) = try { run() } catch (_: Throwable) {}
         quiet { muxer?.release() }; quiet { video?.stop() }; quiet { video?.release() }; quiet { audio?.stop() }; quiet { audio?.release() }
@@ -341,6 +352,7 @@ class ClassRecorder(private val ctx: Context, private val shared: EglBase.Contex
         Diag.log("recording pictures $drawn, ms ${took.joinToString { "%.0f".format(it) }}")
         Diag.log("recording saved=$ok ${(System.nanoTime() - t0) / 1_000_000_000}s")
         main.post { feeds.keys.toList().forEach { t -> feeds.remove(t)?.let { f -> f.shut = true; try { t.removeSink(f) } catch (_: Exception) {} } }; sinks.keys.toList().forEach { forget(it) }; onEnd(ok, full) }
+        Fall.step(ctx, null)
         thread.quitSafely()
     }
 

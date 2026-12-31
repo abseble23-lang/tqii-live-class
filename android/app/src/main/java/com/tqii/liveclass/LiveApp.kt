@@ -324,8 +324,9 @@ fun CallRow(c: CallInfo, me: Me?) {
 }
 
 // ---------------- Messages: main admin, groups, students ----------------
+/** With [onVideo] (the student's home) the call button is wide and says whom it calls; video and message stand below it. */
 @Composable
-fun MainAdminCard(unread: Int, busy: Boolean, onCall: () -> Unit, onChat: () -> Unit) {
+fun MainAdminCard(unread: Int, busy: Boolean, onCall: () -> Unit, onVideo: (() -> Unit)? = null, onChat: () -> Unit) {
     val shape = RoundedCornerShape(22.dp)
     Box(Modifier.fillMaxWidth().clip(shape).background(CardNavy).border(1.5.dp, Brush.linearGradient(listOf(Color(0xFFFFE39A), Color(0xFFE5A21F), Color(0x66E5A21F))), shape)) {
         Watermark(0.12f)
@@ -342,9 +343,15 @@ fun MainAdminCard(unread: Int, busy: Boolean, onCall: () -> Unit, onChat: () -> 
                 if (unread > 0) Badge(unread)
             }
             Spacer(Modifier.height(14.dp))
+            if (onVideo != null) { MainButton(tr("প্রধান অ্যাডমিনকে কল দিন", "Call the main admin"), Modifier.fillMaxWidth(), loading = busy, icon = Icons.Rounded.Call, onClick = onCall); Spacer(Modifier.height(10.dp)) }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MainButton(L.t("call"), Modifier.weight(1f), loading = busy, icon = Icons.Rounded.Call, onClick = onCall)
                 val s = RoundedCornerShape(16.dp)
+                if (onVideo == null) MainButton(L.t("call"), Modifier.weight(1f), loading = busy, icon = Icons.Rounded.Call, onClick = onCall)
+                else Row(Modifier.weight(1f).tap(enabled = !busy, onClick = onVideo).height(46.dp).clip(s).background(Color(0x26FFFFFF)).border(1.dp, Color(0x40FFFFFF), s),
+                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Videocam, null, tint = Color.White, modifier = Modifier.size(19.dp)); Spacer(Modifier.width(7.dp))
+                    Title(tr("ভিডিও কল", "Video call"), size = 16.sp, color = Color.White, maxLines = 1)
+                }
                 Row(Modifier.weight(1f).tap(onClick = onChat).height(46.dp).clip(s).background(Color(0x26FFFFFF)).border(1.dp, Color(0x40FFFFFF), s),
                     horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.AutoMirrored.Rounded.Chat, null, tint = Color.White, modifier = Modifier.size(19.dp)); Spacer(Modifier.width(7.dp))

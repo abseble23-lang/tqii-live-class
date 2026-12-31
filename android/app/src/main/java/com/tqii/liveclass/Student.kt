@@ -106,6 +106,8 @@ private fun StudentHome(d: LiveData, nav: Nav, busy: String?) {
                 }
             } else if (!d.loading) AppCard { Text(tr("এখনো শিক্ষক দেওয়া হয়নি।", "No teacher yet."), color = Muted) }
 
+            MainAdminCard(d.talk.people.sumOf { it.optInt("unread") }, busy == "office", { nav.office(false) }, { nav.office(true) }) { nav.open(Go("office")) }
+
             MyBookCard(nav)
 
             if (p != null && p.optJSONObject("amal") == null) Row(Modifier.fillMaxWidth().tap { nav.tab("amal") }.gloss(ToneGreen, 20.dp).padding(15.dp), verticalAlignment = Alignment.CenterVertically) {

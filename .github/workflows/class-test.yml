@@ -1,7 +1,7 @@
 name: Class test
 on:
   push:
-    branches: [claude/release-47]
+    branches: [claude/release-51]
     paths: ["android/app/src/**", ".github/class-test/**", ".github/workflows/class-test.yml"]
 permissions:
   contents: read

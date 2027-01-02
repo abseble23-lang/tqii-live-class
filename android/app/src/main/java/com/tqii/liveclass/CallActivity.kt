@@ -19,6 +19,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -374,12 +379,35 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
                         val at = m.peers[sharer.key]?.book?.value
                         var pen by remember(sharer.key) { mutableStateOf(false) }
                         var pic by remember(sharer.key) { mutableStateOf(1018 to 1440) }
+                        // one shared view: whoever enlarges or moves it, both screens look at the same part of the page
+                        var shared by remember(sharer.key) { mutableStateOf(PageView()) }
+                        var mineAt by remember(sharer.key) { mutableLongStateOf(0L) }
+                        LaunchedEffect(at?.vs, at?.vb, at?.view) {
+                            val v = at?.view
+                            if (v != null && at.vb != m.myId && at.vs >= mineAt) shared = v
+                        }
+                        fun mine(v: PageView) { shared = v; mineAt = System.currentTimeMillis(); m.view(sharer.key, v, mineAt) }
                         Column(place.clip(RoundedCornerShape(16.dp)).background(Color.White)) {
                         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                             // clipToBounds: older Android cuts the video's hole through everything around it otherwise
                             if (sharer.track != null && sharer.conn == "connected") {
-                                VideoView(sharer.track, m.egl, mirror = false, fit = true, modifier = Modifier.aspectRatio(0.707f).clipToBounds(), onSize = { w, h -> pic = w to h })
-                                if (at?.draw == true && pen) DrawOver("${at.key}:${at.page}", m.myId, pic, Modifier.aspectRatio(0.707f)) { m.mark(sharer.key, it) }
+                                BoxWithConstraints(Modifier.aspectRatio(0.707f).clipToBounds()
+                                    .pointerInput(sharer.key, pen) { if (!pen) detectTransformGestures { centroid, pan, zoom, _ ->
+                                        val w = size.width.toFloat(); val h = size.height.toFloat()
+                                        var v = shared
+                                        if (zoom != 1f) v = Zoom.at(v, v.k * zoom, v.cx + (centroid.x / w - 0.5f) / v.k, v.cy + (centroid.y / h - 0.5f) / v.k, w, h, pic.first.toFloat(), pic.second.toFloat())
+                                        if (pan.x != 0f || pan.y != 0f) { val sc = Zoom.scale(v.k, w, h, pic.first.toFloat(), pic.second.toFloat())
+                                            v = Zoom.hold(v.copy(cx = v.cx - pan.x / (pic.first * sc), cy = v.cy - pan.y / (pic.second * sc)), w, h, pic.first.toFloat(), pic.second.toFloat()) }
+                                        mine(v)
+                                    } }
+                                    .pointerInput(sharer.key, pen) { if (!pen) detectTapGestures(onDoubleTap = { mine(shared.copy(k = if (shared.k > 1.05f) 1f else 2f, cx = if (shared.k > 1.05f) 0.5f else shared.cx, cy = if (shared.k > 1.05f) 0.5f else shared.cy)) }) }) {
+                                    val wPx = with(LocalDensity.current) { maxWidth.toPx() }; val hPx = with(LocalDensity.current) { maxHeight.toPx() }
+                                    VideoView(sharer.track, m.egl, mirror = false, fit = true,
+                                        modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = shared.k, scaleY = shared.k,
+                                            translationX = (0.5f - shared.cx) * wPx * shared.k, translationY = (0.5f - shared.cy) * hPx * shared.k),
+                                        onSize = { w, h -> pic = w to h })
+                                    if (at?.draw == true && pen) DrawOver("${at.key}:${at.page}", m.myId, pic, Modifier.fillMaxSize(), shared) { m.mark(sharer.key, it) }
+                                }
                             }
                             else CircularProgressIndicator(color = Blue)
                             var said by remember(sharer.key) { mutableStateOf(true) }
@@ -387,7 +415,7 @@ fun CallScreen(m: CallManager, title: String, onShare: () -> Unit, onLeave: () -
                             if (said) Text(tr("${sharer.name} বই দেখাচ্ছেন", "${sharer.name} is showing a book"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.align(Alignment.TopCenter).padding(10.dp).clip(CircleShape).background(BlueDeep).padding(horizontal = 14.dp, vertical = 6.dp))
                         }
-                        if (at?.draw == true && sharer.conn == "connected") DrawTools(pen, { pen = !pen }) { m.mark(sharer.key, Marks.wipe()) }
+                        if (at?.draw == true && sharer.conn == "connected") DrawTools(pen, { pen = !pen }, { m.mark(sharer.key, Marks.wipe()) }, shared.k) { mine(shared.copy(k = it)) }
                         }
                     }
                 }

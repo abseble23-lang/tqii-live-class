@@ -73,9 +73,17 @@ import java.io.File
 
 data class Book(val key: String, val title: String, val cover: String, val v: String)
 /** An open book and its page, as the two sides tell each other. [draw]: the others may draw on this page too. */
-data class BookAt(val key: String, val page: Int, val title: String, val draw: Boolean = false) {
-    fun json(): JSONObject = JSONObject().put("k", key).put("p", page).put("t", title).apply { if (draw) put("d", 1) }
-    companion object { fun of(o: JSONObject?): BookAt? = o?.str("k")?.let { BookAt(it, o.optInt("p", 1), o.optString("t"), o.optInt("d") == 1) } }
+/** [view]: exactly where the page is enlarged to (k, cx, cy in parts of the page); [vs]/[vb]: when it last changed and who changed it — newest wins, either side. */
+data class BookAt(val key: String, val page: Int, val title: String, val draw: Boolean = false, val view: PageView? = null, val vs: Long = 0, val vb: String = "") {
+    fun json(): JSONObject = JSONObject().put("k", key).put("p", page).put("t", title).apply {
+        if (draw) put("d", 1)
+        view?.let { put("v", org.json.JSONArray().put(it.k.toDouble()).put(it.cx.toDouble()).put(it.cy.toDouble())); put("vs", vs); put("vb", vb) }
+    }
+    companion object { fun of(o: JSONObject?): BookAt? = o?.str("k")?.let {
+        val a = o.optJSONArray("v")
+        val v = if (a != null && a.length() == 3) PageView(a.optDouble(0, 1.0).toFloat().coerceIn(1f, 4f), a.optDouble(1, 0.5).toFloat(), a.optDouble(2, 0.5).toFloat()) else null
+        BookAt(it, o.optInt("p", 1), o.optString("t"), o.optInt("d") == 1, v, o.optLong("vs"), o.optString("vb"))
+    } }
 }
 
 /** The books of the TQII book store. A new file in the store is a new "v", so nobody needs an app update for it. */
@@ -156,7 +164,9 @@ class BookBoard private constructor(val book: Book, private val fd: ParcelFileDe
     @Volatile private var fine: Bitmap? = null
     private var fineJob: kotlinx.coroutines.Job? = null
     var view by mutableStateOf(PageView()); private set
-    private var sent: PageView? = null
+    /** told when I enlarge/move the page, so the others look at the same part */
+    var onView: ((PageView) -> Unit)? = null
+    private var applying = false
     private var fw = 1f; private var fh = 1f // the room on this screen
     private val ready = LinkedHashMap<Int, Bitmap>()
     @Volatile private var marks: Map<Int, List<PenLine>> = emptyMap()
@@ -184,7 +194,7 @@ class BookBoard private constructor(val book: Book, private val fd: ParcelFileDe
         val n = to.coerceIn(1, pages)
         if (n == page) return
         val b = render(n)
-        fineJob?.cancel(); fine = null; sent = null
+        fineJob?.cancel(); fine = null
         page = n; shown = b; finger = null
         look(view.copy(cy = if (view.k > 1f) 0f else 0.5f)) // enlarged, the next page begins at its top
         if (n < pages) scope.launch { delay(150); if (!closed) try { render(n + 1) } catch (_: Exception) {} }
@@ -198,6 +208,7 @@ class BookBoard private constructor(val book: Book, private val fd: ParcelFileDe
         val b = shown ?: return
         val was = view.k
         view = Zoom.hold(v, fw, fh, b.width.toFloat(), b.height.toFloat())
+        if (!applying) onView?.invoke(view)
         if (view.k <= 1.05f) { fineJob?.cancel(); fine = null }
         else if (fine == null && (fineJob?.isActive != true || view.k != was)) {
             val n = page
@@ -216,6 +227,8 @@ class BookBoard private constructor(val book: Book, private val fd: ParcelFileDe
         val b = shown ?: return; val (px, py) = place(x, y)
         look(Zoom.at(view, k, px, py, fw, fh, b.width.toFloat(), b.height.toFloat()))
     }
+    /** The other side enlarged or moved the page: look exactly where they look. */
+    fun lookRemote(v: PageView) { applying = true; try { look(v) } finally { applying = false } }
     fun move(dx: Float, dy: Float) {
         val b = shown ?: return; val s = Zoom.scale(view.k, fw, fh, b.width.toFloat(), b.height.toFloat())
         look(view.copy(cx = view.cx - dx / (b.width * s), cy = view.cy - dy / (b.height * s)))
@@ -253,8 +266,7 @@ class BookBoard private constructor(val book: Book, private val fd: ParcelFileDe
         val l = Marks.read(o) ?: return
         val on = began.getOrPut(l.id) { page }; if (began.size > 400) began.remove(began.keys.first())
         if (on != page) return
-        val v = sent ?: Zoom.follow(view, null, null)
-        marks = marks + (page to Marks.drawOn(marks[page].orEmpty(), l.id, l.p.map { Marks.onPage(v, it) }))
+        marks = marks + (page to Marks.drawOn(marks[page].orEmpty(), l.id, l.p)) // points are of the page itself, on every screen
         changed()
     }
 
@@ -266,7 +278,7 @@ class BookBoard private constructor(val book: Book, private val fd: ParcelFileDe
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x732563EB; style = Paint.Style.STROKE }
 
     /** This screen. */
-    fun paint(c: Canvas) = paint(c, view, fw, fh, if (out != null && view.k > 1.05f) sent else null)
+    fun paint(c: Canvas) = paint(c, view, fw, fh, null)
     private fun paint(c: Canvas, v: PageView, fw: Float, fh: Float, others: PageView?, line: Paint = Paint(this.line), ring: Paint = Paint(this.ring)) {
         val b = shown ?: return
         val s = Zoom.scale(v.k, fw, fh, b.width.toFloat(), b.height.toFloat())
@@ -305,9 +317,9 @@ class BookBoard private constructor(val book: Book, private val fd: ParcelFileDe
             if (size != b.width to b.height) { size = b.width to b.height; out.setTextureSize(b.width, b.height) }
             val s = surface ?: Surface(out.surfaceTexture).also { surface = it }
             val c = s.lockCanvas(null)
-            val v = Zoom.follow(view, sent, finger).also { sent = it }
             c.drawColor(android.graphics.Color.WHITE)
-            try { paint(c, v, c.width.toFloat(), c.height.toFloat(), null) } finally { s.unlockCanvasAndPost(c) }
+            // the whole page goes out; where it is enlarged to travels beside it (BookAt.view), so no side is ever cut
+            try { paint(c, PageView(), c.width.toFloat(), c.height.toFloat(), null) } finally { s.unlockCanvasAndPost(c) }
         } catch (e: Exception) { android.util.Log.w("Book", "frame", e) }
     }
 
@@ -404,15 +416,15 @@ fun BookStage(b: BookBoard, modifier: Modifier, back: Int = 0) {
 /** Someone else shows the page: my pen goes over their picture ([pic]: its width and height). The line is seen here at once; they draw it into the page, and so it comes back to everyone. */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class) // historical: the points between two pictures of the screen
 @Composable
-fun DrawOver(page: String, me: String, pic: Pair<Int, Int>, modifier: Modifier, send: (JSONObject) -> Unit) {
+fun DrawOver(page: String, me: String, pic: Pair<Int, Int>, modifier: Modifier, view: PageView = PageView(), send: (JSONObject) -> Unit) {
     val scope = rememberCoroutineScope()
     var lines by remember(page) { mutableStateOf(emptyList<PenLine>()) }
     val hand = remember(page) { Hand(me, scope, send) }
     androidx.compose.runtime.DisposableEffect(hand) { onDispose { hand.up() } }
-    val now = androidx.compose.runtime.rememberUpdatedState(pic) // the call changes the picture's size at any moment; a line under the finger goes on
+    val now = androidx.compose.runtime.rememberUpdatedState(pic to view) // the call changes the picture's size at any moment; a line under the finger goes on
     androidx.compose.foundation.Canvas(modifier.pointerInput(page) {
         awaitEachGesture {
-            fun at(o: androidx.compose.ui.geometry.Offset): Pair<Float, Float> { val r = Marks.whole(size.width.toFloat(), size.height.toFloat(), now.value.first.toFloat(), now.value.second.toFloat()); return (o.x - r[0]) / r[2] to (o.y - r[1]) / r[3] }
+            fun at(o: androidx.compose.ui.geometry.Offset): Pair<Float, Float> { val (pic, v) = now.value; val r = Marks.whole(size.width.toFloat(), size.height.toFloat(), pic.first.toFloat(), pic.second.toFloat()); return v.cx + ((o.x - r[0]) / r[2] - 0.5f) / v.k to v.cy + ((o.y - r[1]) / r[3] - 0.5f) / v.k }
             val d = awaitFirstDown(); d.consume(); val p = at(d.position)
             if (p.first !in 0f..1f || p.second !in 0f..1f) return@awaitEachGesture
             val id = hand.down(p); lines = Marks.drawOn(lines, id, listOf(p))
@@ -429,10 +441,11 @@ fun DrawOver(page: String, me: String, pic: Pair<Int, Int>, modifier: Modifier, 
         }
     }) {
         val r = Marks.whole(size.width, size.height, pic.first.toFloat(), pic.second.toFloat())
+        val px = { x: Float -> r[0] + (0.5f + (x - view.cx) * view.k) * r[2] }; val py = { y: Float -> r[1] + (0.5f + (y - view.cy) * view.k) * r[3] }
         for (l in lines) {
             val path = androidx.compose.ui.graphics.Path()
-            l.p.forEachIndexed { i, (x, y) -> if (i == 0) path.moveTo(r[0] + x * r[2], r[1] + y * r[3]) else path.lineTo(r[0] + x * r[2], r[1] + y * r[3]) }
-            if (l.p.size == 1) path.lineTo(r[0] + l.p[0].first * r[2] + 0.1f, r[1] + l.p[0].second * r[3])
+            l.p.forEachIndexed { i, (x, y) -> if (i == 0) path.moveTo(px(x), py(y)) else path.lineTo(px(x), py(y)) }
+            if (l.p.size == 1) path.lineTo(px(l.p[0].first) + 0.1f, py(l.p[0].second))
             drawPath(path, Color(0xFFDC1F2E), style = androidx.compose.ui.graphics.drawscope.Stroke(r[2] * 0.007f, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
     }
@@ -440,7 +453,7 @@ fun DrawOver(page: String, me: String, pic: Pair<Int, Int>, modifier: Modifier, 
 
 /** The buttons under a page that someone else shows. */
 @Composable
-fun DrawTools(pen: Boolean, onPen: () -> Unit, onWipe: () -> Unit) = Row(Modifier.fillMaxWidth().background(Navy).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+fun DrawTools(pen: Boolean, onPen: () -> Unit, onWipe: () -> Unit, k: Float = 1f, onZoom: (Float) -> Unit = {}) = Row(Modifier.fillMaxWidth().background(Navy).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     @Composable fun one(icon: ImageVector, text: String, back: Color, front: Color, run: () -> Unit) =
         Row(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(13.dp)).background(back).clickable(onClick = run), Arrangement.Center, Alignment.CenterVertically) {
             Icon(icon, null, tint = front, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(7.dp))

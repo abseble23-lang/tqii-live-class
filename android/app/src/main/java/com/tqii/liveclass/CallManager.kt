@@ -138,6 +138,7 @@ class CallManager(
     val bookFailed = mutableStateOf(false)
     /** the page the book opened on because the last class stopped there; 0: none */
     val bookFrom = mutableIntStateOf(0)
+    private var bookViewSeq = 0L; private var bookViewBy = ""; private var viewJob: kotlinx.coroutines.Job? = null; private var stateJob: kotlinx.coroutines.Job? = null; private var viewDue: Triple<String, PageView, Long>? = null
     private var placeJob: Job? = null
     private var placeDue: BookAt? = null
     val bookPlace: String get() = studentId.ifBlank { teacherId.ifBlank { "call" } }
@@ -490,6 +491,7 @@ class CallManager(
             h.startListening { frame -> source.capturerObserver.onFrameCaptured(frame) }
             screenHelper = h; screenSource = source
             bookFrom.intValue = if (peers.values.any { it.book.value != null }) 0 else page
+            board.onView = { v -> bookViewSeq = System.currentTimeMillis(); bookViewBy = myId; stateJob?.cancel(); stateJob = scope.launch { delay(50); sendState() } }
             book.value = board
             showScreen(factory.createVideoTrack("book0", source))
             bookTurned()
@@ -633,11 +635,20 @@ class CallManager(
 
     private fun sendState() {
         channel?.broadcast("state", JSONObject().put("from", myId)
-            .put("mic", micOn.value).put("cam", camOn.value).put("sharing", sharing.value).put("rec", recSince.value != 0L).put("book", book.value?.let { BookAt(it.book.key, it.page, it.book.title, draw = true).json() } ?: JSONObject.NULL))
+            .put("mic", micOn.value).put("cam", camOn.value).put("sharing", sharing.value).put("rec", recSince.value != 0L).put("book", book.value?.let { BookAt(it.book.key, it.page, it.book.title, draw = true, view = it.view, vs = bookViewSeq, vb = bookViewBy).json() } ?: JSONObject.NULL))
     }
 
     /** I draw on the page that [to] shows. */
     fun mark(to: String, m: JSONObject) { channel?.broadcast("mark", m.put("from", myId).put("to", to)) }
+
+    /** I enlarged/moved the page that [to] shows: their screen looks at the same part. A few times a second, last one always sent. */
+    fun view(to: String, v: PageView, vs: Long) {
+        viewDue = Triple(to, v, vs)
+        if (viewJob?.isActive == true) return
+        viewJob = scope.launch { delay(50); val d = viewDue; viewDue = null
+            if (d != null) channel?.broadcast("view", JSONObject().put("from", myId).put("to", d.first)
+                .put("v", org.json.JSONArray().put(d.second.k.toDouble()).put(d.second.cx.toDouble()).put(d.second.cy.toDouble())).put("vs", d.third)) }
+    }
 
     // ---------------- signaling ----------------
     override fun onConnection(connected: Boolean) { this.connected.value = connected; Diag.log("channel connected=$connected") }
@@ -713,6 +724,15 @@ class CallManager(
             }
             // someone who looks on draws on the page I show
             "mark" -> if (payload.optString("to") == myId) book.value?.theirs(payload)
+            // someone looking at my book enlarged or moved it: my screen goes to the same part, everyone else hears it from me
+            "view" -> if (payload.optString("to") == myId) {
+                val a = payload.optJSONArray("v"); val vs = payload.optLong("vs")
+                if (a != null && a.length() == 3 && vs > bookViewSeq && book.value != null) {
+                    bookViewSeq = vs; bookViewBy = payload.optString("from")
+                    book.value?.lookRemote(PageView(a.optDouble(0, 1.0).toFloat().coerceIn(1f, 4f), a.optDouble(1, 0.5).toFloat(), a.optDouble(2, 0.5).toFloat()))
+                    sendState()
+                }
+            }
             "status" -> payload.optString("status").takeIf { it.isNotBlank() }?.let { onServerStatus(it) }
             "end" -> ended.value = true
         }
